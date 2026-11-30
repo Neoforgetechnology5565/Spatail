@@ -185,4 +185,4 @@ def train_screw_model(job_id: str, labels: dict[str, bool]) -> dict:
             y.append(1 if lab else 0)
     if len(X) < 4:
         raise InputError("Mark more detections/candidates as correct or incorrect before training.")
-    return ml.add_samples(np.array(X, np.float32), np.array(y, np.int64))
+    return ml.add_samples(np.array(X, np.float32), np.array(y, np.int64), job_id)

@@ -459,11 +459,20 @@ def build_room(v: np.ndarray, lines: list, walls: list[Wall], pts: np.ndarray, z
             "plane_inliers": int(len(w.idx)) if w else 0, "plane_rms": float(w.rms) if w else None,
             "axis_aligned": bool(w.snapped) if w else False, "_wall": k,
         })
+    # label anchor = point deepest inside the outline (pole of inaccessibility), good for concave rooms
+    res_ = 0.05
+    mn_, mx_ = v.min(0) - res_, v.max(0) + res_
+    wh = np.ceil((mx_ - mn_) / res_).astype(int) + 1
+    canvas = np.zeros((wh[1], wh[0]), np.uint8)
+    cv2.fillPoly(canvas, [np.round((v - mn_) / res_).astype(np.int32)], 255)
+    dist = cv2.distanceTransform(canvas, cv2.DIST_L2, 3)
+    iy, ix = np.unravel_index(int(dist.argmax()), dist.shape)
+    label_pt = [float(mn_[0] + ix * res_), float(mn_[1] + iy * res_)]
     rect = cv2.minAreaRect(v.astype(np.float32))
     wl = sorted(rect[1], reverse=True)
     mn, mx = v.min(0), v.max(0)
     room = {
-        "polygon": v.tolist(), "corners": corners, "walls": edges, "area": abs(_poly_area(v)),
+        "polygon": v.tolist(), "label_point": label_pt, "corners": corners, "walls": edges, "area": abs(_poly_area(v)),
         "perimeter": float(sum(e["length"] for e in edges)), "length": float(wl[0]), "width": float(wl[1]),
         "bbox": [float(mn[0]), float(mn[1]), float(mx[0]), float(mx[1])],
         "shape": "rectangular" if (n == 4 and all(abs(c["interior_angle_deg"] - 90) < 5 for c in corners)) else
@@ -631,6 +640,7 @@ def run_room_pipeline(path, params: dict | None = None) -> tuple[dict, dict]:
                 wall_label.setdefault(k, gid)
         b = r["bbox"]
         r["bbox"] = [b[0] - shift[0], b[1] - shift[1], b[2] - shift[0], b[3] - shift[1]]
+        r["label_point"] = [r["label_point"][0] - shift[0], r["label_point"][1] - shift[1]]
     cl_f = cl - shift
     labels = np.zeros(len(cl_f), np.uint8)
     for h in horiz:

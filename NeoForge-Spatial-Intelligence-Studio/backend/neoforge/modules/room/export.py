@@ -83,7 +83,7 @@ def to_dxf(result: dict, unit: str, path: str) -> None:
                                                 "dimexo": th * 0.3, "dimclrt": 3},
                                       dxfattribs={"layer": "NF_DIMENSIONS"})
             dim.render()
-        cx, cy = np.mean(np.array(room["polygon"]), axis=0) * k
+        cx, cy = np.array(room.get("label_point") or np.mean(np.array(room["polygon"]), axis=0)) * k
         msp.add_text(f"ROOM {room['id']}  {room['area'] / TO_METRES[unit] ** 2:.{dec}f} {unit}2",
                      height=th * 1.1, dxfattribs={"layer": "NF_TEXT"}).set_placement((cx, cy), align=_ALIGN_CENTER())
         msp.add_text(f"CEILING H = {_fmtlen(result['ceiling_height'], unit)}", height=th * 0.8,
@@ -149,7 +149,7 @@ def to_svg(result: dict, unit: str) -> str:
             q = tf((c["x"], c["y"]))
             out.append(f"<circle cx='{q[0]:.1f}' cy='{q[1]:.1f}' r='5' fill='#ef4444' stroke='#fff' stroke-width='1.5'/>")
             out.append(f"<text x='{q[0] + 8:.1f}' y='{q[1] - 8:.1f}' font-size='11' fill='#b91c1c'>C{c['id']}</text>")
-        cx, cy = tf(np.mean(np.array(room["polygon"]), axis=0))
+        cx, cy = tf(room.get("label_point") or np.mean(np.array(room["polygon"]), axis=0))
         a_txt = f"{room['area'] / TO_METRES[unit] ** 2:.{DECIMALS.get(unit, 3) if unit == 'm' else 0}f} {unit}²"
         out.append(f"<text x='{cx:.1f}' y='{cy:.1f}' font-size='16' font-weight='bold' fill='#0f172a' text-anchor='middle'>Room {room['id']}</text>")
         out.append(f"<text x='{cx:.1f}' y='{cy + 20:.1f}' font-size='13' fill='#334155' text-anchor='middle'>{a_txt}</text>")
@@ -215,7 +215,7 @@ def to_png(result: dict, unit: str, path: str) -> None:
             q = T((c["x"], c["y"]))
             dr.ellipse([q[0] - 5 * SS, q[1] - 5 * SS, q[0] + 5 * SS, q[1] + 5 * SS], fill=(239, 68, 68), outline="white", width=SS)
             dr.text((q[0] + 8 * SS, q[1] - 16 * SS), f"C{c['id']}", font=font(11), fill=(185, 28, 28))
-        cx, cy = T(np.mean(np.array(room["polygon"]), axis=0))
+        cx, cy = T(room.get("label_point") or np.mean(np.array(room["polygon"]), axis=0))
         dr.text((cx, cy), f"Room {room['id']}", font=font(16), fill=(15, 23, 42), anchor="mm")
         dr.text((cx, cy + 22 * SS), f"{room['area'] / TO_METRES[unit] ** 2:.{2 if unit == 'm' else 0}f} {unit}²",
                 font=font(13), fill=(51, 65, 85), anchor="mm")

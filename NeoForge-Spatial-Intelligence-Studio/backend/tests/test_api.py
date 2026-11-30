@@ -148,7 +148,9 @@ def test_samples_all_modules(client):
     for fmt in ("csv", "json", "png", "report"):
         r = client.post(f"/api/jobs/{j['id']}/export", json={"format": fmt})
         assert r.status_code == 200
-    csvtxt = client.get(f"/api/exports/{client.post(f'/api/jobs/{j['id']}/export', json={'format': 'csv'}).json()['id']}/download").text
+    jid = j["id"]
+    exp = client.post(f"/api/jobs/{jid}/export", json={"format": "csv"}).json()
+    csvtxt = client.get(f"/api/exports/{exp['id']}/download").text
     assert csvtxt.count("\n") == 36
     # review + training flow
     client.put(f"/api/jobs/{j['id']}/review", json={"S001": "reject"})

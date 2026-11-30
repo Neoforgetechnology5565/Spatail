@@ -92,14 +92,31 @@ def test_depth_helpers(tmp_path):
     assert np.allclose(w, [[0, 1.0, 1.0]], atol=1e-9)
 
 
-def test_alignment_check_detects_shift():
-    bgr, depth, _, _ = wall_scene(joint_x=(-0.3, 0.4), joint_y=(0.2,), seed=3, dropout=0)
-    g = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
-    ok = check_alignment(g, depth.astype(np.float32) * 0.001)
-    shifted = np.roll(depth, 25, axis=1).astype(np.float32) * 0.001
-    bad = check_alignment(g, shifted)
-    assert ok["status"] in ("aligned", "inconclusive")
-    assert bad["status"] in ("possible_misalignment", "inconclusive")
+def _structured_pair(shift=0):
+    rng = np.random.default_rng(3)
+    depth = np.full((480, 640), 2.0, np.float32)
+    gray = np.full((480, 640), 120, np.uint8)
+    for _ in range(14):  # boxes at different depths whose outlines are also visible in the image
+        x, y, w, h = int(rng.integers(20, 500)), int(rng.integers(20, 360)), int(rng.integers(50, 140)), int(rng.integers(40, 110))
+        depth[y:y + h, x:x + w] = rng.uniform(1.0, 1.7)
+        cv2.rectangle(gray, (x, y), (x + w, y + h), int(rng.integers(0, 255)), 2)
+        gray[y + 3:y + h - 2, x + 3:x + w - 2] = rng.integers(60, 200)
+    return gray, np.roll(depth, shift, axis=1)
+
+
+def test_alignment_check():
+    g, d = _structured_pair(0)
+    assert check_alignment(g, d)["status"] == "aligned"
+    g, d = _structured_pair(14)
+    r = check_alignment(g, d)
+    assert r["status"] == "possible_misalignment" and abs(abs(r["estimated_shift_px"][0]) - 14) <= 4
+
+
+def test_alignment_check_never_false_alarms_on_flat_scenes():
+    for kw in (dict(seed=9), dict(joint_x=(-0.5, 0.5), seed=3)):
+        bgr, depth, _, _ = wall_scene(**kw)
+        r = check_alignment(cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY), depth.astype(np.float32) * 0.001)
+        assert r["status"] != "possible_misalignment"
 
 
 # ------------------------------------------------------------------------------- screws
@@ -166,4 +183,33 @@ def test_ml_training_from_review(screw_scene, tmp_path):
     assert info["trained"] and info["cv_accuracy"] > 0.9
     r2 = detect_screws(bgr, depth.astype(np.float32) * 0.001, cam_of(c), {"use_ml": True})
     assert r2["ml_used"] and len(r2["detections"]) >= 30
+    ml.reset()
+
+
+def test_backprojection_matches_open3d_reference():
+    """Our calibrated 2D->3D lifting must agree with Open3D's reference RGB-D->point-cloud implementation."""
+    o3d = pytest.importorskip("open3d")
+    rng = np.random.default_rng(0)
+    raw = (rng.random((120, 160)) * 3000 + 400).astype(np.uint16)
+    raw[rng.random(raw.shape) < 0.2] = 0
+    fx, fy, cx, cy = 140.0, 138.5, 81.2, 59.7
+    color = o3d.geometry.Image(np.zeros((120, 160, 3), np.uint8))
+    rgbd = o3d.geometry.RGBDImage.create_from_color_and_depth(color, o3d.geometry.Image(raw), depth_scale=1000.0, depth_trunc=10.0, convert_rgb_to_intensity=False)
+    ref = np.asarray(o3d.geometry.PointCloud.create_from_rgbd_image(rgbd, o3d.camera.PinholeCameraIntrinsic(160, 120, fx, fy, cx, cy)).points)
+    cam = Camera(fx, fy, cx, cy, 160, 120)
+    v, u = np.nonzero(raw > 0)
+    mine = cam.backproject(u, v, raw[v, u] / 1000.0)
+    assert len(ref) == len(mine) and np.abs(ref - mine).max() < 1e-5
+
+
+def test_ml_samples_are_deduplicated_per_job():
+    from neoforge.modules.screws import ml
+
+    ml.reset()
+    rng = np.random.default_rng(1)
+    X, y = rng.random((30, 79)).astype(np.float32), np.array([0, 1] * 15)
+    ml.add_samples(X, y, "job_a")
+    info = ml.add_samples(X, y, "job_a")  # same job again: must replace, not double
+    assert info["samples"] == 30
+    assert ml.add_samples(X, y, "job_b")["samples"] == 60
     ml.reset()

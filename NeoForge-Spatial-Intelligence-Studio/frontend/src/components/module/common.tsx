@@ -1,0 +1,98 @@
+import { useEffect, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Download, FlaskConical, Save, Trash2, ClipboardCheck } from 'lucide-react'
+import { api, downloadExport } from '../../lib/api'
+import { ensureProject, useApp } from '../../lib/app'
+import { Btn, Callout, Select } from '../ui'
+
+export const FORMAT_INFO: Record<string, { label: string; hint: string }> = {
+  dxf: { label: 'DXF', hint: 'CAD floor plan with dimensions' }, svg: { label: 'SVG', hint: 'Vector floor plan' }, png: { label: 'PNG', hint: 'Image' },
+  csv: { label: 'CSV', hint: 'Coordinates table' }, json: { label: 'JSON', hint: 'Full structured result' }, ply: { label: 'PLY', hint: 'Segmented point cloud' }, report: { label: 'Report', hint: 'Printable HTML report' },
+}
+export const MODULE_FORMATS: Record<string, string[]> = { room: ['dxf', 'svg', 'png', 'csv', 'json', 'ply', 'report'], joints: ['csv', 'json', 'png', 'report'], screws: ['csv', 'json', 'png', 'report'] }
+
+export function ExportBar({ jobId, module, compact }: { jobId: string; module: string; compact?: boolean }) {
+  const { unit, toast } = useApp()
+  const [u, setU] = useState<string>(unit)
+  const [busy, setBusy] = useState('')
+  useEffect(() => setU(unit), [unit])
+  const go = async (fmt: string) => {
+    setBusy(fmt)
+    try { const r = await api.post(`/api/jobs/${jobId}/export`, { format: fmt, unit: u }); await downloadExport(r.id, r.name); toast(`Exported ${r.name}`, 'ok') }
+    catch (e: any) { toast(e.message, 'err') } finally { setBusy('') }
+  }
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between gap-2"><span className="label">Export results</span>
+        {module === 'room' && <div className="flex items-center gap-1.5 text-mute text-[11px]">Units<Select className="!w-[72px] !py-0.5" value={u} onChange={setU} options={[{ v: 'm', l: 'm' }, { v: 'cm', l: 'cm' }, { v: 'mm', l: 'mm' }]} /></div>}
+        {module !== 'room' && <div className="flex items-center gap-1.5 text-mute text-[11px]">Units<Select className="!w-[72px] !py-0.5" value={u} onChange={setU} options={[{ v: 'm', l: 'm' }, { v: 'cm', l: 'cm' }, { v: 'mm', l: 'mm' }]} /></div>}</div>
+      <div className={compact ? 'flex flex-wrap gap-1.5' : 'grid grid-cols-2 gap-1.5'}>
+        {MODULE_FORMATS[module].map(f => <Btn key={f} busy={busy === f} title={FORMAT_INFO[f].hint} onClick={() => go(f)} icon={<Download size={13} />} className="!justify-start">{FORMAT_INFO[f].label}<span className="ml-auto text-[10px] text-faint hidden xl:inline">{FORMAT_INFO[f].hint.split(' ')[0]}</span></Btn>)}
+      </div>
+    </div>
+  )
+}
+
+export function ValidateLink({ jobId }: { jobId: string }) {
+  const nav = useNavigate()
+  return <Btn icon={<ClipboardCheck size={14} />} onClick={() => nav(`/validation?job=${jobId}`)} className="w-full">Validate against reference measurements</Btn>
+}
+
+export function SamplePicker({ module, onLoaded }: { module: string; onLoaded: (r: any) => void }) {
+  const app = useApp()
+  const [samples, setSamples] = useState<any[]>([])
+  const [sel, setSel] = useState('')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { api.get('/api/samples').then((s: any[]) => { const f = s.filter(x => x.module === module); setSamples(f); setSel(f[0]?.name ?? '') }).catch(() => undefined) }, [module])
+  if (!samples.length) return null
+  const cur = samples.find(s => s.name === sel)
+  return (
+    <div className="rounded-md border border-dashed border-cyan-400/30 bg-cyan-400/5 p-2.5 space-y-2">
+      <div className="flex items-center gap-1.5 text-cyan-300 font-medium"><FlaskConical size={14} />Try a bundled sample</div>
+      <Select value={sel} onChange={setSel} options={samples.map(s => ({ v: s.name, l: s.title }))} />
+      {cur && <p className="text-[11px] text-mute leading-4">{cur.description}</p>}
+      <Btn busy={busy} className="w-full" onClick={async () => {
+        setBusy(true)
+        try { const pid = await ensureProject(app, module); const r = await api.post(`/api/samples/${sel}/load`, { project_id: pid }); await app.refreshProjects(); onLoaded(r); app.toast(`Loaded sample “${cur?.title}”`, 'ok') }
+        catch (e: any) { app.toast(e.message, 'err') } finally { setBusy(false) }
+      }}>Load sample dataset</Btn>
+    </div>
+  )
+}
+
+/** Save / load named processing configurations inside the active project. */
+export function ConfigManager({ module, params, onLoad }: { module: string; params: any; onLoad: (p: any) => void }) {
+  const app = useApp()
+  const saved: any[] = (app.project?.config?.saved_configs ?? []).filter((c: any) => c.module === module)
+  const [sel, setSel] = useState('')
+  if (!app.project) return <p className="text-[11px] text-faint">Select a project in the top bar to save named configurations.</p>
+  const persist = async (list: any[]) => { await api.patch(`/api/projects/${app.project.id}`, { config: { saved_configs: [...(app.project.config.saved_configs ?? []).filter((c: any) => c.module !== module), ...list] } }); await app.refreshProjects() }
+  return (
+    <div className="flex items-center gap-1.5">
+      <Select className="flex-1 !py-1" value={sel} onChange={v => { setSel(v); const c = saved.find(s => s.name === v); if (c) { onLoad(c.params); app.toast(`Loaded configuration “${v}”`, 'info') } }}
+        options={[{ v: '', l: saved.length ? 'Saved configurations…' : 'No saved configurations' }, ...saved.map(s => ({ v: s.name, l: s.name }))]} />
+      <Btn title="Save current parameters" icon={<Save size={13} />} onClick={async () => {
+        const name = window.prompt('Configuration name')?.trim(); if (!name) return
+        await persist([...saved.filter(s => s.name !== name), { name, module, params }]); setSel(name); app.toast('Configuration saved to project', 'ok') }} />
+      {sel && <Btn variant="danger" title="Delete" icon={<Trash2 size={13} />} onClick={async () => { await persist(saved.filter(s => s.name !== sel)); setSel('') }} />}
+    </div>
+  )
+}
+
+export function Warnings({ items }: { items?: string[] }) {
+  if (!items?.length) return null
+  return <div className="space-y-1.5">{items.map((w, i) => <Callout key={i} kind="warn">{w}</Callout>)}</div>
+}
+
+/** Load a past job when the URL contains ?job=<id>. */
+export function useJobParam(module: string, onJob: (job: any) => void) {
+  const [sp, setSp] = useSearchParams()
+  const jid = sp.get('job')
+  const { toast } = useApp()
+  useEffect(() => {
+    if (!jid) return
+    api.get(`/api/jobs/${jid}`).then(j => { if (j.module === module) onJob(j); else toast('That job belongs to a different module', 'err') }).catch(e => toast(e.message, 'err'))
+    // eslint-disable-next-line
+  }, [jid])
+  return { jobParam: jid, clear: () => setSp({}) }
+}

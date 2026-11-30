@@ -102,32 +102,46 @@ def depth_to_metres(raw: np.ndarray, scale: float, min_d: float, max_d: float) -
 
 
 def check_alignment(gray: np.ndarray, depth_m: np.ndarray) -> dict:
-    """Heuristic RGB/depth alignment check via phase correlation of gradient-magnitude maps."""
+    """Heuristic RGB/depth registration check.
+
+    Matches RGB edges against depth discontinuities over a +/-R pixel search window (normalised cross-correlation).
+    Only reports aligned / misaligned when the scene has enough *shared* structure (depth steps that also show up as
+    image edges). Flat, textured walls are reported as inconclusive - no verdict is invented.
+    """
     h, w = gray.shape
-    s = 320.0 / max(h, w)
+    s = min(1.0, 400.0 / max(h, w))
     g = cv2.resize(gray, None, fx=s, fy=s, interpolation=cv2.INTER_AREA) if s < 1 else gray
     d = cv2.resize(depth_m, (g.shape[1], g.shape[0]), interpolation=cv2.INTER_NEAREST)
-
-    def grad(x):
-        x = x.astype(np.float32)
-        gx, gy = cv2.Sobel(x, cv2.CV_32F, 1, 0), cv2.Sobel(x, cv2.CV_32F, 0, 1)
-        m = cv2.magnitude(gx, gy)
-        return m / (m.max() + 1e-9)
-
-    valid = (d > 0).astype(np.float32)
-    coverage = float(valid.mean())
-    if coverage < 0.05:
-        return {"status": "inconclusive", "reason": "depth map is almost empty", "valid_depth_fraction": coverage}
-    gd, gg = grad(d * valid), grad(g)
-    if gg.std() < 1e-3 or gd.std() < 1e-3:
-        return {"status": "inconclusive", "reason": "not enough structure to compare", "valid_depth_fraction": coverage}
-    win = cv2.createHanningWindow((g.shape[1], g.shape[0]), cv2.CV_32F)
-    (dx, dy), resp = cv2.phaseCorrelate(gg.astype(np.float32), gd.astype(np.float32), win)
-    dx, dy = dx / s, dy / s
-    ok = resp < 0.05 or (abs(dx) <= 3 and abs(dy) <= 3)
-    status = "aligned" if ok else "possible_misalignment"
-    return {
-        "status": status, "estimated_shift_px": [round(float(dx), 2), round(float(dy), 2)],
-        "correlation_response": round(float(resp), 3), "valid_depth_fraction": round(coverage, 3),
-        "note": "Heuristic check from edge-structure correlation; low-texture scenes can be inconclusive.",
-    }
+    valid = (d > 0).astype(np.uint8)
+    cov = float(valid.mean())
+    base = {"valid_depth_fraction": round(cov, 3), "note": "Heuristic check from depth-step / image-edge correlation; flat low-contrast scenes are inconclusive."}
+    if cov < 0.05:
+        return {**base, "status": "inconclusive", "reason": "depth map is almost empty"}
+    dm = cv2.medianBlur(np.where(valid > 0, d, np.median(d[valid > 0])).astype(np.float32), 5)
+    gx, gy = cv2.Sobel(dm, cv2.CV_32F, 1, 0), cv2.Sobel(dm, cv2.CV_32F, 0, 1)
+    mag = cv2.magnitude(gx, gy)
+    inner = cv2.erode(valid, np.ones((9, 9), np.uint8)) > 0
+    thr = max(0.03, 8 * float(np.median(mag[inner])) * 1.4826) if inner.any() else 1.0
+    dedge = ((mag > thr) & inner).astype(np.float32)
+    if dedge.mean() < 0.004:
+        return {**base, "status": "inconclusive", "reason": "no significant depth discontinuities to compare against image edges"}
+    g8 = cv2.GaussianBlur(g.astype(np.uint8), (0, 0), 1.0)
+    gedge = (cv2.Canny(g8, 40, 100) > 0).astype(np.float32)
+    k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+    gd, dd = cv2.dilate(gedge, k), cv2.dilate(dedge, k)
+    R = max(4, int(0.04 * max(g.shape)))
+    tpl = dd[R:-R, R:-R]
+    if tpl.std() < 1e-3 or gd.std() < 1e-3:
+        return {**base, "status": "inconclusive", "reason": "not enough structure to compare"}
+    ncc = cv2.matchTemplate(gd, tpl, cv2.TM_CCOEFF_NORMED)
+    _, best, _, loc = cv2.minMaxLoc(ncc)
+    zero = float(ncc[R, R])
+    dx, dy = (loc[0] - R) / s, (loc[1] - R) / s
+    shifted = (abs(loc[0] - R) > 2 or abs(loc[1] - R) > 2) and best > 0.25 and best - zero > 0.12
+    status = "possible_misalignment" if shifted else ("aligned" if zero > 0.25 else "inconclusive")
+    out = {**base, "status": status, "ncc_at_zero_shift": round(zero, 3), "ncc_best": round(float(best), 3)}
+    if shifted:
+        out["estimated_shift_px"] = [round(float(dx), 1), round(float(dy), 1)]
+    if status == "inconclusive":
+        out["reason"] = "image edges and depth steps do not correlate strongly enough to judge registration"
+    return out
