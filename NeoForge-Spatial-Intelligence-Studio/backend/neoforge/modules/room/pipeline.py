@@ -48,8 +48,17 @@ class RoomParams:
     min_wall_length: float = 0.5
     min_wall_height_ratio: float = 0.5
     min_room_height: float = 1.5
-    regularize: bool = True
-    regularize_tol_deg: float = 10.0
+    regularize: bool = False          # preserve true wall orientation by default (diagonal / non-90-degree walls)
+    regularize_tol_deg: float = 2.0
+    floor_elevation: float | None = None       # user-defined floor level along the up axis (input units)
+    ceiling_height_user: float | None = None   # user-defined room height (input units) -> floor = ceiling - height
+    object_top_gap: float = 0.30      # planes whose top is lower than the wall-top reference by more than this are objects
+    wall_normal_max_nz: float = 0.35  # |nz| limit of points considered for wall segmentation
+    normal_radius: float = 0.15
+    cluster_eps: float = 0.25         # region-growing radius (m) when clustering plane inliers
+    boundary_behind_ratio: float = 0.15
+    sensor_sigma_mm: float = 3.0      # assumed per-point sensor noise floor used in uncertainty propagation
+    accuracy_target_mm: float = 20.0
     align_to_walls: bool = True
     footprint_resolution: float = 0.05
     gap_closing: float = 0.30
@@ -60,7 +69,7 @@ class RoomParams:
     seed: int = 7
 
     @classmethod
-    def from_dict(cls, d: dict | None) -> "RoomParams":
+    def from_dict(cls, d: dict | None) -> "RoomParams":  # noqa: C901
         names = {f.name for f in fields(cls)}
         p = cls(**{k: v for k, v in (d or {}).items() if k in names and v is not None})
         if p.input_unit not in TO_METRES:
@@ -482,7 +491,7 @@ def build_room(v: np.ndarray, lines: list, walls: list[Wall], pts: np.ndarray, z
 
 
 # ----------------------------------------------------------------------------- main entry
-def run_room_pipeline(path, params: dict | None = None) -> tuple[dict, dict]:
+def run_room_pipeline_legacy(path, params: dict | None = None) -> tuple[dict, dict]:
     t0 = time.time()
     p = RoomParams.from_dict(params)
     warnings: list[str] = []
@@ -693,3 +702,10 @@ def run_room_pipeline(path, params: dict | None = None) -> tuple[dict, dict]:
         "full_cleaned_pts": cl_f.astype(np.float32), "full_cleaned_labels": labels,
     }
     return result, arrays
+
+
+def run_room_pipeline(path, params: dict | None = None) -> tuple[dict, dict]:
+    """Public entry point (robust v2 engine: furniture, occlusion, missing floor, diagonal walls, interior walls)."""
+    from .engine import run
+
+    return run(path, params)

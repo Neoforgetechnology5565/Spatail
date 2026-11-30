@@ -27,7 +27,7 @@ def quantities(jid: str):
     if j["status"] != "succeeded":
         raise HTTPException(422, "Job did not succeed")
     if j["module"] == "room":
-        return {"scalars": V.room_quantities(j["result"]), "points": [{"id": s["id"], "x": float(s["pts"][0][0]), "y": float(s["pts"][0][1])} for s in V.point_sets("room", j["result"])]}
+        return {"scalars": V.room_quantities(j["result"]), "uncertainty": V.room_uncertainties(j["result"]), "points": [{"id": s["id"], "x": float(s["pts"][0][0]), "y": float(s["pts"][0][1])} for s in V.point_sets("room", j["result"])]}
     return {"scalars": {}, "points": [{"id": s["id"], "x": float(s["pts"][:, 0].mean()), "y": float(s["pts"][:, 1].mean()), "z": float(s["pts"][:, 2].mean())} for s in V.point_sets(j["module"], j["result"])]}
 
 
@@ -51,7 +51,8 @@ def create(body: dict = Body(...)):
             refs += V.parse_reference_csv(body["csv"])
         if not refs:
             raise InputError("Provide reference measurements (manual rows or CSV).")
-        rep = V.validate(job["module"], job["result"], refs, float(body.get("max_match_m", 0.25)))
+        tol_mm = float(body.get("tolerance_mm") or (job["result"].get("params", {}) or {}).get("accuracy_target_mm", 20.0))
+        rep = V.validate(job["module"], job["result"], refs, float(body.get("max_match_m", 0.25)), tol_mm / 1000.0)
     except (InputError, ValueError) as exc:
         raise HTTPException(422, str(exc)) from None
     rec = {"id": new_id("val"), "job_id": job["id"], "project_id": job["project_id"], "module": job["module"],
@@ -93,16 +94,18 @@ def report(vid: str, format: str = "html"):
     if format == "csv":
         b = io.StringIO()
         w = csv.writer(b)
-        w.writerow(["type", "name_or_reference", "detected", "reference_m", "detected_m", "dx_m", "dy_m", "dz_m", "abs_error_m", "pct_error", "status"])
+        w.writerow(["type", "name_or_reference", "detected", "reference_m", "detected_m", "dx_m", "dy_m", "dz_m", "abs_error_m", "pct_error", "status", "within_tolerance", "tolerance_mm"])
         for s in rep["scalars"]:
-            w.writerow(["scalar", s["name"], "", s["reference_m"], s["detected_m"], "", "", "", s["abs_error_m"], s["pct_error"], s["status"]])
+            w.writerow(["scalar", s["name"], "", s["reference_m"], s["detected_m"], "", "", "", s["abs_error_m"], s["pct_error"], s["status"], s.get("within_tolerance"), (rep.get("tolerance_m") or 0) * 1000])
         for p in rep["points"]:
             w.writerow(["point", p["reference_id"], p["detected_id"], "", "", p["dx_m"], p["dy_m"], p["dz_m"], p["distance_m"], "", p["status"]])
         return Response(b.getvalue(), media_type="text/csv", headers={"Content-Disposition": f"attachment; filename=validation_{vid}.csv"})
     secs = [("Summary", kv(list(rep["summary"].items())) if rep["summary"] else "<p>No comparisons were possible.</p>")]
     if rep["scalars"]:
-        secs.append(("Dimension comparison (metres)", table(["Quantity", "Reference", "Detected", "Signed error", "Abs. error", "% error", "Status"],
-                     [[s["name"], s["reference_m"], s["detected_m"], s.get("signed_error_m"), s["abs_error_m"], s["pct_error"], s["status"]] for s in rep["scalars"]])))
+        secs.append(("Dimension comparison (metres)", table(["Quantity", "Reference", "Detected", "Signed error", "Abs. error", "% error", f"Within ±{(rep.get('tolerance_m') or 0.02) * 1000:.0f} mm", "Status"],
+                     [[s["name"], s["reference_m"], s["detected_m"], s.get("signed_error_m"), s["abs_error_m"], s["pct_error"], {True: "YES", False: "NO", None: "-"}[s.get("within_tolerance")], s["status"]] for s in rep["scalars"]])))
+    if rep.get("recommendations"):
+        secs.append(("Recommended algorithm / acquisition adjustments", "<ul>" + "".join(f"<li>{x}</li>" for x in rep["recommendations"]) + "</ul>"))
     if rep["points"]:
         secs.append(("Coordinate comparison (metres)", table(["Reference", "Detected", "dx", "dy", "dz", "Distance", "Status"],
                      [[p["reference_id"], p["detected_id"], p["dx_m"], p["dy_m"], p["dz_m"], p["distance_m"], p["status"]] for p in rep["points"]])))

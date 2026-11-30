@@ -26,9 +26,10 @@ CREATE TABLE IF NOT EXISTS validations(
 CREATE TABLE IF NOT EXISTS exports(
   id TEXT PRIMARY KEY, project_id TEXT, job_id TEXT, name TEXT, format TEXT, path TEXT, size INTEGER, created_at REAL);
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS test_runs(id TEXT PRIMARY KEY, suite TEXT, results TEXT, created_at REAL);
 """
 
-JSON_COLS = {"config", "meta", "params", "result", "summary", "dataset_ids", "review", "report"}
+JSON_COLS = {"config", "meta", "params", "result", "summary", "dataset_ids", "review", "report", "results"}
 
 
 def new_id(prefix: str) -> str:

@@ -49,7 +49,10 @@ def synth_room(polygon, height=2.6, density=900, noise=0.004, yaw_deg=0.0, tilt_
         chunks.append(np.c_[q, np.full(len(q), height)])
     if furniture:
         for _ in range(3):  # boxes
-            c = rng.uniform(mn + 1.0, mx - 1.0)
+            for _try in range(200):  # furniture must stand inside the room outline
+                c = rng.uniform(mn + 1.0, mx - 1.0)
+                if _inside_poly(poly, np.array([c, c + 0.5, c - 0.5]))[0] and _inside_poly(poly, (c + [[-0.5, -0.5], [0.5, 0.5], [-0.5, 0.5], [0.5, -0.5]]))[:4].all():
+                    break
             sx, sy, sz = rng.uniform(0.4, 0.9), rng.uniform(0.4, 0.9), rng.uniform(0.4, 1.0)
             u = rng.random((400, 3)) * [sx, sy, sz]
             face = rng.integers(0, 3, 400)
@@ -179,3 +182,145 @@ def wall_scene(width=1280, height=960, hfov=62.0, dist=1.6, yaw_deg=8.0, pitch_d
 def project(cam: dict, xyz) -> tuple[float, float]:
     x, y, z = xyz
     return cam["fx"] * x / z + cam["cx"], cam["fy"] * y / z + cam["cy"]
+
+
+# ------------------------------------------------------------------------------------ realistic scenes (v2)
+def _inside_poly(poly, q):
+    n = len(poly)
+    x, y = q[:, 0], q[:, 1]
+    res = np.zeros(len(q), bool)
+    for k in range(n):
+        (x1, y1), (x2, y2) = poly[k], poly[(k + 1) % n]
+        cond = (y1 > y) != (y2 > y)
+        xi = (x2 - x1) * (y - y1) / (y2 - y1 + 1e-12) + x1
+        res ^= cond & (x < xi)
+    return res
+
+
+def _sample_quad(a, b, c, d, density, rng):
+    """Uniform samples on a planar parallelogram a,b,c,d (b-a and d-a are the edge vectors)."""
+    u, v = b - a, d - a
+    area = np.linalg.norm(np.cross(u, v))
+    m = int(area * density)
+    s, t = rng.random(m), rng.random(m)
+    return a + np.outer(s, u) + np.outer(t, v)
+
+
+def box_faces(c, size, density, rng, bottom=False):
+    cx, cy = c
+    sx, sy, sz = size
+    x0, x1, y0, y1 = cx - sx / 2, cx + sx / 2, cy - sy / 2, cy + sy / 2
+    P = lambda x, y, z: np.array([x, y, z], float)  # noqa: E731
+    faces = [
+        (P(x0, y0, sz), P(x1, y0, sz), P(x1, y0, sz), P(x0, y1, sz)),  # top
+        (P(x0, y0, 0), P(x1, y0, 0), P(x1, y0, 0), P(x0, y0, sz)),  # y0 side
+        (P(x0, y1, 0), P(x1, y1, 0), P(x1, y1, 0), P(x0, y1, sz)),  # y1 side
+        (P(x0, y0, 0), P(x0, y1, 0), P(x0, y1, 0), P(x0, y0, sz)),  # x0 side
+        (P(x1, y0, 0), P(x1, y1, 0), P(x1, y1, 0), P(x1, y0, sz)),  # x1 side
+    ]
+    out = []
+    for a, b, _, d in faces:
+        out.append(_sample_quad(a, b, None, d, density, rng))
+    return np.vstack(out)
+
+
+def _blocked(points, origin, blockers, shrink=0.03):
+    """True where the segment origin->point passes through any blocker box (xmin,xmax,ymin,ymax,zmin,zmax)."""
+    blocked = np.zeros(len(points), bool)
+    d = points - origin
+    with np.errstate(divide="ignore", invalid="ignore"):
+        for (x0, x1, y0, y1, z0, z1) in blockers:
+            lo = np.array([x0 + shrink, y0 + shrink, z0 + shrink])
+            hi = np.array([x1 - shrink, y1 - shrink, z1 - shrink])
+            if np.any(hi <= lo):
+                continue
+            t1, t2 = (lo - origin) / d, (hi - origin) / d
+            tmin = np.nanmax(np.minimum(t1, t2), axis=1)
+            tmax = np.nanmin(np.maximum(t1, t2), axis=1)
+            blocked |= (tmax >= np.maximum(tmin, 0)) & (tmin < 1.0) & (tmax > 0)
+    return blocked
+
+
+def synth_scene(polygon, height=2.6, density=700, noise=0.004, furniture=(), partitions=(), scanner=None, floor=True,
+                ceiling=True, ceiling_drop=(), wall_drop=(), openings=True, outliers=150, yaw_deg=0.0, tilt_deg=0.0,
+                offset=(3.0, -2.0, 0.5), up_axis="z", seed=1):
+    """Furnished / occluded room simulation viewed from a scanner position.
+
+    furniture : list of (cx, cy, sx, sy, sz) boxes standing on the floor (axis-aligned in the room frame).
+    partitions: list of ((x1,y1),(x2,y2)) full-height thin interior walls (0.10 m thick; both faces visible).
+    scanner   : (x,y,z) viewpoint used for line-of-sight occlusion (default = room centroid, 1.2 m).
+    ceiling_drop / wall_drop: lists of (x0,y0,x1,y1) plan rectangles whose ceiling / wall returns are removed.
+    Returns points (N,3) and a ground-truth dict (edge lengths in polygon order, corners, height).
+    """
+    rng = np.random.default_rng(seed)
+    poly = np.asarray(polygon, float)
+    n = len(poly)
+    cen = poly.mean(0)
+    scans = [np.array(sc, float) for sc in (scanner if (scanner is not None and np.ndim(scanner) == 2) else [scanner if scanner is not None else (cen[0], cen[1], 1.2)])]
+    chunks = []
+    for i in range(n):
+        a, b = poly[i], poly[(i + 1) % n]
+        L = np.linalg.norm(b - a)
+        m = int(L * height * density)
+        t, z = rng.random(m), rng.random(m) * height
+        p = a + np.outer(t, b - a)
+        keep = np.ones(m, bool)
+        if openings and L > 2.5 and i == 0:
+            keep &= ~((t * L > L * 0.4) & (t * L < L * 0.4 + 0.9) & (z < 2.0))
+        chunks.append(np.c_[p[keep], z[keep]])
+    mn, mx = poly.min(0), poly.max(0)
+    area = abs(0.5 * np.sum(poly[:, 0] * np.roll(poly[:, 1], -1) - poly[:, 1] * np.roll(poly[:, 0], -1)))
+    q = rng.uniform(mn, mx, (int(area * density * 3), 2))
+    q = q[_inside_poly(poly, q)][: int(area * density)]
+    if floor:
+        chunks.append(np.c_[q, np.zeros(len(q))])
+    if ceiling:
+        chunks.append(np.c_[q, np.full(len(q), height)])
+    blockers = []
+    for (cx, cy, sx, sy, sz) in furniture:
+        chunks.append(box_faces((cx, cy), (sx, sy, sz), density, rng))
+        blockers.append((cx - sx / 2, cx + sx / 2, cy - sy / 2, cy + sy / 2, 0.0, sz))
+    for (a, b) in partitions:
+        a, b = np.array(a, float), np.array(b, float)
+        L = np.linalg.norm(b - a)
+        d = (b - a) / L
+        nrm = np.array([-d[1], d[0]])
+        for sgn in (-1, 1):
+            m = int(L * height * density)
+            t, z = rng.random(m), rng.random(m) * height
+            chunks.append(np.c_[a + np.outer(t * L, d) + sgn * 0.05 * nrm, z])
+        pts4 = np.array([a - 0.05 * nrm, a + 0.05 * nrm, b - 0.05 * nrm, b + 0.05 * nrm])
+        blockers.append((pts4[:, 0].min(), pts4[:, 0].max(), pts4[:, 1].min(), pts4[:, 1].max(), 0.0, height))
+    pts = np.vstack(chunks)
+    # remove returns hidden from the scanner
+    if blockers:
+        vis = np.zeros(len(pts), bool)
+        for sc in scans:
+            vis |= ~_blocked(pts, sc, blockers)
+        pts = pts[vis]
+    for (x0, y0, x1, y1) in ceiling_drop:
+        pts = pts[~((pts[:, 2] > height - 0.02) & (pts[:, 0] > x0) & (pts[:, 0] < x1) & (pts[:, 1] > y0) & (pts[:, 1] < y1))]
+    for (x0, y0, x1, y1) in wall_drop:
+        pts = pts[~((pts[:, 0] > x0) & (pts[:, 0] < x1) & (pts[:, 1] > y0) & (pts[:, 1] < y1) & (pts[:, 2] > 0.05) & (pts[:, 2] < height - 0.05))]
+    pts = pts + rng.normal(0, noise, pts.shape)
+    if outliers:
+        lo, hi = pts.min(0) - 0.6, pts.max(0) + 0.6
+        pts = np.vstack([pts, rng.uniform(lo, hi, (outliers, 3))])
+    c, s = math.cos(math.radians(yaw_deg)), math.sin(math.radians(yaw_deg))
+    Rz = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
+    tr = math.radians(tilt_deg)
+    Rx = np.array([[1, 0, 0], [0, math.cos(tr), -math.sin(tr)], [0, math.sin(tr), math.cos(tr)]])
+    pts = (pts @ (Rx @ Rz).T) + np.asarray(offset)
+    if up_axis == "y":
+        pts = pts[:, [1, 2, 0]]
+    elif up_axis == "x":
+        pts = pts[:, [2, 0, 1]]
+    truth = {"edge_lengths": [float(np.linalg.norm(poly[(i + 1) % n] - poly[i])) for i in range(n)], "corners": poly.tolist(),
+             "height": height, "area": float(area), "n_walls": n, "partitions": [[list(a), list(b)] for a, b in partitions]}
+    return pts, truth
+
+
+# canonical test geometries -------------------------------------------------------------------------------------
+DIAG_ROOM = [(0, 0), (6, 0), (6, 3), (4, 5), (0, 5)]            # one 45-degree diagonal wall
+ACUTE_ROOM = [(0, 0), (6, 0), (4.5, 4), (0, 4)]                  # acute + obtuse corners
+IRREGULAR_ROOM = [(0, 0), (5, 0), (6.2, 2.2), (4.0, 4.6), (1.2, 4.0), (-0.4, 2.1)]  # no right angles

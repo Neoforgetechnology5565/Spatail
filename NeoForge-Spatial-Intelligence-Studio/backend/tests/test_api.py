@@ -52,18 +52,21 @@ def test_room_workflow_end_to_end(client, rect_xyz, tmp_path):
     assert "labels" in client.get(f"/api/jobs/{job['id']}/cloud?view=cleaned").json()
     # exports
     files = {}
-    for fmt in ("dxf", "svg", "png", "csv", "json", "ply", "report"):
+    for fmt in ("dxf", "svg", "png", "csv", "json", "assessment", "pdf", "ply", "report"):
         r = client.post(f"/api/jobs/{job['id']}/export", json={"format": fmt, "unit": "mm"})
         assert r.status_code == 200, (fmt, r.text)
         dl = client.get(f"/api/exports/{r.json()['id']}/download")
         assert dl.status_code == 200 and len(dl.content) > 100
         files[fmt] = dl.content
     assert files["dxf"][:3] == b"  0" or b"SECTION" in files["dxf"][:200]
-    assert files["png"][:4] == b"\x89PNG" and files["ply"][:3] == b"ply"
+    assert files["png"][:4] == b"\x89PNG" and files["ply"][:3] == b"ply" and files["pdf"][:5] == b"%PDF-"
+    doc = json.loads(files["json"])
+    assert doc["schema_version"] == "2.0" and doc["accuracy_target"]["status"] == "not_validated" and len(doc["walls"]) == 4
+    assert json.loads(files["assessment"])["technical_assessment"]["recommendations"]
     (tmp_path / "x.dxf").write_bytes(files["dxf"])
     assert not ezdxf.readfile(tmp_path / "x.dxf").audit().errors
     assert client.post(f"/api/jobs/{job['id']}/export", json={"format": "exe"}).status_code == 422
-    assert len(client.get(f"/api/exports?project_id={pid}").json()) == 7
+    assert len(client.get(f"/api/exports?project_id={pid}").json()) == 9
     # validation: manual + csv references
     q = client.get(f"/api/jobs/{job['id']}/quantities").json()
     assert "room_length" in q["scalars"] and len(q["points"]) == 4
@@ -186,3 +189,20 @@ def test_api_key_guard(client, monkeypatch):
     assert client.get("/api/projects", headers={"x-api-key": "s3cret"}).status_code == 200
     assert client.get("/api/projects?key=s3cret").status_code == 200
     assert client.get("/api/health").status_code == 200
+
+
+def test_stage2_tolerance_via_api_and_test_dashboard(client, rect_xyz):
+    pid = client.post("/api/projects", json={"name": "Stage2", "module": "room"}).json()["id"]
+    ds = up(client, rect_xyz, project_id=pid).json()
+    job = client.post("/api/room/process", json={"dataset_id": ds["id"]}).json()
+    q = client.get(f"/api/jobs/{job['id']}/quantities").json()
+    assert "ceiling_height" in q["uncertainty"] and "wall_1_length" in q["uncertainty"]
+    v = client.post("/api/validation", json={"job_id": job["id"], "tolerance_mm": 20, "references": [
+        {"name": "wall_1_length", "value": 3.8, "unit": "m"}, {"name": "wall_2_length", "value": 5.25, "unit": "m"}, {"name": "ceiling_height", "value": 2.6, "unit": "m"}]}).json()["report"]
+    assert v["summary"]["tolerance_checked"] == 3 and v["summary"]["outside_tolerance"] == 1 and v["summary"]["target_status"] == "target_not_met"
+    assert client.get("/api/tests/catalog").json()["scenarios"]
+    run = client.post("/api/tests/run", json={"suite": "room", "ids": ["empty_rect", "diagonal_walls"]}).json()
+    assert [r["status"] for r in run["results"]] == ["passed", "passed"] and all(r["kind"] == "synthetic_simulation" for r in run["results"])
+    s = client.get("/api/tests/summary").json()
+    assert s["synthetic_simulation"]["passed"] == 2 and s["real_world_dataset"]["run"] == 0 and s["physical_validation"]["runs"] >= 1
+    assert client.post("/api/tests/run", json={"suite": "nope"}).status_code == 422

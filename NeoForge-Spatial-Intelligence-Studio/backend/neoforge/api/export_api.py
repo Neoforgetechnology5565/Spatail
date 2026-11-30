@@ -23,11 +23,11 @@ from ..utils import jsonable, safe_name
 router = APIRouter(prefix="/api")
 
 FORMATS = {
-    "room": ["dxf", "svg", "png", "csv", "json", "ply", "report"],
+    "room": ["dxf", "svg", "png", "csv", "json", "assessment", "pdf", "ply", "report"],
     "joints": ["csv", "json", "png", "report"],
     "screws": ["csv", "json", "png", "report"],
 }
-EXT = {"report": "html"}
+EXT = {"report": "html", "assessment": "json"}
 
 
 def build_export(job_id: str, fmt: str, unit: str | None = None) -> dict:
@@ -62,7 +62,16 @@ def build_export(job_id: str, fmt: str, unit: str | None = None) -> dict:
         elif fmt == "csv":
             target.write_text(rx.to_csv(res, unit), encoding="utf-8")
         elif fmt == "json":
-            target.write_text(json.dumps(jsonable({**res, "export_unit_note": "All geometry in this JSON is in metres."}), indent=2), encoding="utf-8")
+            doc = rx.to_json_v2(jsonable(res), proj, job, unit)
+            problems = rx.validate_json_v2(doc)
+            if problems:
+                raise InputError("Export JSON failed validation: " + "; ".join(problems[:3]))
+            target.write_text(json.dumps(jsonable(doc), indent=2, allow_nan=False), encoding="utf-8")
+        elif fmt == "assessment":
+            target.write_text(json.dumps(jsonable({"schema_version": rx.SCHEMA_VERSION, "project": proj["name"], "job_id": job_id, "reliability": res["reliability"],
+                                                   "technical_assessment": res["technical_assessment"], "elevations": res["elevations"]}), indent=2, allow_nan=False), encoding="utf-8")
+        elif fmt == "pdf":
+            rx.to_pdf(res, unit, str(target), proj["name"], job_id[-6:])
         elif fmt == "ply":
             import numpy as np
 

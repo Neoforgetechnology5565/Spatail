@@ -48,6 +48,15 @@ def parse_reference_csv(text: str) -> list[dict]:
 
 
 # ------------------------------------------------------------------------------------------- detected quantities
+def room_uncertainties(result: dict) -> dict[str, dict]:
+    """Per-quantity statistical uncertainty (mm, 1 sigma) and provenance, keyed like room_quantities()."""
+    u = {"ceiling_height": {"uncertainty_mm": result["elevations"]["height"]["uncertainty_mm"], "measured": result["elevations"]["height"]["measured"],
+                            "basis": result["elevations"]["height"]["basis"]}}
+    for w in result["rooms"][0]["walls"]:
+        u[f"wall_{w['id']}_length"] = {"uncertainty_mm": w["uncertainty_mm"], "measured": w["status"] == "measured", "basis": f"wall status: {w['status']}, observed {w['observed_fraction'] * 100:.0f}%"}
+    return u
+
+
 def room_quantities(result: dict) -> dict[str, float]:
     q: dict[str, float] = {}
     s = result["summary"]
@@ -93,8 +102,8 @@ def _dist(ref: dict, pts: np.ndarray) -> tuple[float, np.ndarray]:
 
 
 # ------------------------------------------------------------------------------------------- main
-def validate(module: str, result: dict, refs: list[dict], max_match_m: float = 0.25) -> dict:
-    report: dict = {"module": module, "scalars": [], "points": [], "summary": {}, "notes": []}
+def validate(module: str, result: dict, refs: list[dict], max_match_m: float = 0.25, tolerance_m: float = 0.020) -> dict:
+    report: dict = {"module": module, "scalars": [], "points": [], "summary": {}, "notes": [], "tolerance_m": tolerance_m}
     scal = [r for r in refs if r["kind"] == "scalar"]
     pts_ref = [r for r in refs if r["kind"] == "point"]
 
@@ -103,6 +112,7 @@ def validate(module: str, result: dict, refs: list[dict], max_match_m: float = 0
             report["notes"].append("Scalar references are only supported for the room module; they were ignored.")
         else:
             q = room_quantities(result)
+            unc = room_uncertainties(result)
             for r in scal:
                 ref_m = r["value"] * TO_METRES[r["unit"]]
                 key = r["name"].strip().lower().replace(" ", "_")
@@ -115,9 +125,11 @@ def validate(module: str, result: dict, refs: list[dict], max_match_m: float = 0
                 if is_area:
                     ref_m = r["value"] * TO_METRES[r["unit"]] ** 2
                 err = det - ref_m
+                u = unc.get(key, {})
                 report["scalars"].append({"name": r["name"], "reference_m": ref_m, "detected_m": det, "signed_error_m": err,
                                           "abs_error_m": abs(err), "pct_error": (abs(err) / abs(ref_m) * 100) if ref_m else None,
-                                          "status": "compared", "is_area": is_area})
+                                          "status": "compared", "is_area": is_area, "within_tolerance": (abs(err) <= tolerance_m) if not is_area and key in unc else None,
+                                          "reconstruction_uncertainty_mm": u.get("uncertainty_mm"), "measured_basis": u.get("measured"), "basis": u.get("basis")})
             comp = [s for s in report["scalars"] if s["status"] == "compared"]
             if comp:
                 ae = np.array([s["abs_error_m"] for s in comp if not s.get("is_area")] or [0.0])
@@ -126,6 +138,16 @@ def validate(module: str, result: dict, refs: list[dict], max_match_m: float = 0
                     "scalar_count": len(comp), "mean_abs_error_m": float(ae.mean()), "rmse_m": float(np.sqrt((ae ** 2).mean())),
                     "max_abs_error_m": float(ae.max()), "mean_pct_error": float(pe.mean()),
                 })
+                tol_rows = [c for c in comp if c.get("within_tolerance") is not None]
+                if tol_rows:
+                    nin = sum(c["within_tolerance"] for c in tol_rows)
+                    report["summary"].update({"tolerance_mm": tolerance_m * 1000, "tolerance_checked": len(tol_rows), "within_tolerance": nin, "outside_tolerance": len(tol_rows) - nin,
+                                              "target_status": "within_target_on_this_scan" if nin == len(tol_rows) else "target_not_met"})
+                    report["notes"].append(
+                        (f"All {nin} compared wall/ceiling measurements are within ±{tolerance_m * 1000:.0f} mm on THIS scan. This is evidence for this dataset only; it does not establish general ±{tolerance_m * 1000:.0f} mm accuracy - repeat on more rooms / scan conditions."
+                         if nin == len(tol_rows) else
+                         f"{len(tol_rows) - nin} of {len(tol_rows)} compared measurements are OUTSIDE the ±{tolerance_m * 1000:.0f} mm target. The target is NOT met on this scan."))
+                    report["recommendations"] = tuning_recommendations(report, result, tolerance_m)
     if pts_ref:
         sets = point_sets(module, result)
         if not sets:
@@ -174,3 +196,35 @@ def validate(module: str, result: dict, refs: list[dict], max_match_m: float = 0
     if not report["scalars"] and not report["points"]:
         report["notes"].append("Nothing was compared - check reference names/columns.")
     return report
+
+
+def tuning_recommendations(report: dict, result: dict, tol: float) -> list[str]:
+    """Rule-based hints for algorithm / acquisition adjustments derived from the pattern of reference errors."""
+    rows = [r for r in report["scalars"] if r["status"] == "compared" and not r.get("is_area")]
+    out: list[str] = []
+    bad = [r for r in rows if r["abs_error_m"] > tol]
+    if not rows:
+        return out
+    errs = np.array([r["signed_error_m"] for r in rows])
+    if len(errs) >= 3 and abs(errs.mean()) > 0.5 * tol and np.all(np.sign(errs) == np.sign(errs.mean())):
+        out.append(f"All errors share the same sign (mean {errs.mean() * 1000:+.1f} mm): suspect a systematic scale / unit / range-calibration offset in the scan. Check the input unit and the scanner calibration before tuning the algorithm.")
+    for r in bad:
+        if r["name"].lower().startswith("ceiling") and result["elevations"]["height"]["measured"] is False:
+            out.append("Ceiling-height error occurs while the floor or ceiling is ESTIMATED: scan the floor or enter a measured floor elevation / room height to remove the estimated datum.")
+        elif r["measured_basis"] is False:
+            out.append(f"{r['name']} is outside tolerance and relies on partially inferred wall stretches: add scan positions covering this wall.")
+        elif r["reconstruction_uncertainty_mm"] is not None and r["abs_error_m"] * 1000 > 3 * r["reconstruction_uncertainty_mm"]:
+            out.append(f"{r['name']}: actual error ({r['abs_error_m'] * 1000:.0f} mm) is much larger than the statistical uncertainty (±{r['reconstruction_uncertainty_mm']:.0f} mm): the error is systematic (registration drift, wall not planar, reference measured to a different point such as a baseboard). Verify where the physical reference was taken.")
+    noise = result["reliability"]["metrics"]["noise"]["wall_rms_mm_median"]
+    if bad and noise is not None and noise > 8:
+        out.append(f"Wall residuals are high ({noise:.1f} mm RMS): increase RANSAC distance only if walls are genuinely rough; otherwise rescan / re-register to reduce noise.")
+    if bad and result["params"]["voxel_size"] > 0.03:
+        out.append("Reduce the voxel size (e.g. 0.02 m) so fewer points are discarded before plane fitting.")
+    if not bad:
+        out.append("No algorithm adjustment is indicated by these reference measurements. Collect references on additional rooms before drawing general conclusions.")
+    seen, uniq = set(), []
+    for o in out:
+        if o not in seen:
+            seen.add(o)
+            uniq.append(o)
+    return uniq

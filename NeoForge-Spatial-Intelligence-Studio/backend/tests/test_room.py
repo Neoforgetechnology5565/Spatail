@@ -62,7 +62,7 @@ def test_missing_ceiling_warns(tmpdir_session):
     np.savetxt(p, synth_room(RECT_ROOM, ceiling=False, seed=8), fmt="%.4f")
     r, _ = run_room_pipeline(p, {})
     assert r["ceiling"]["detected"] is False
-    assert any("Ceiling" in w for w in r["warnings"])
+    assert any("ceiling" in w.lower() for w in r["warnings"])
 
 
 def test_invalid_inputs(tmpdir_session):
