@@ -8,6 +8,7 @@ import { Badge, Btn, Callout, Card, DataTable, FileDrop, KV, PageHeader, ParamFo
 import PointCloudViewer, { type Overlays, type ViewCmd } from '../components/viz/PointCloudViewer'
 import FloorPlan from '../components/viz/FloorPlan'
 import { ConfigManager, ExportBar, SamplePicker, ValidateLink, Warnings, useJobParam } from '../components/module/common'
+import { AssessmentCard, ElevationsCard, ReliabilityCard, Stage2Panel } from '../components/module/RoomAssessment'
 
 type Tab = 'raw' | 'original' | 'cleaned' | 'segmented' | 'plan'
 const OFF: Overlays = { walls: false, corners: false, ceiling: false, floor: false, grid: true }
@@ -112,14 +113,20 @@ export default function Room() {
               {tab === 'raw' && cloud && <Badge tone="brand">{cloud.count.toLocaleString()} preview points (raw coordinates, centred)</Badge>}</div>}
           </Card>
           {room && <div className="grid gap-4 md:grid-cols-2">
-            <Card title="Walls" pad={false}><DataTable maxH="max-h-72" head={['#', `Length (${unit})`, 'From (x, y)', 'Angle', 'Plane', 'Supp.']}>
+            <Card title="Walls" pad={false}><DataTable maxH="max-h-72" head={['#', `Length (${unit})`, '±1σ mm', 'Orient.', 'Status', 'Obs.']}>
               {room.walls.map((w: any) => <tr key={w.id} onClick={() => setSel(s => s === String(w.global_id) ? null : String(w.global_id))} className={`cursor-pointer hover:bg-raised/60 ${sel === String(w.global_id) ? 'bg-brand-500/10' : ''}`}>
-                <td className="td font-mono text-cyan-300">W{w.id}</td><td className="td num font-semibold">{len(w.length, unit, false)}</td><td className="td num">{len(w.start[0], unit, false)}, {len(w.start[1], unit, false)}</td><td className="td num">{fmt(w.orientation_deg, 1)}°</td>
-                <td className="td">{w.detected_plane ? <Badge tone="ok">RANSAC</Badge> : <Badge tone="warn">inferred</Badge>}</td><td className="td num">{(w.support_coverage * 100).toFixed(0)}%</td></tr>)}</DataTable></Card>
-            <Card title="Corners" pad={false}><DataTable maxH="max-h-72" head={['#', `X (${unit})`, `Y (${unit})`, 'Angle', 'Type']}>
+                <td className="td font-mono text-cyan-300">W{w.id}{w.diagonal && <span title="diagonal / oblique wall" className="ml-1 text-violet-300">⟋</span>}</td>
+                <td className="td num font-semibold">{len(w.length, unit, false)}</td><td className="td num">{w.uncertainty_mm.toFixed(1)}</td><td className="td num">{fmt(w.orientation_deg, 1)}°</td>
+                <td className="td"><Badge tone={w.status === 'measured' ? 'ok' : w.status === 'inferred' ? 'bad' : 'warn'}>{w.status === 'partially_inferred' ? 'partial' : w.status}</Badge></td><td className="td num">{(w.observed_fraction * 100).toFixed(0)}%</td></tr>)}</DataTable></Card>
+            <Card title="Corners" pad={false}><DataTable maxH="max-h-72" head={['#', `X (${unit})`, `Y (${unit})`, 'Angle', '±1σ mm']}>
               {room.corners.map((c: any) => <tr key={c.id} className="hover:bg-raised/60"><td className="td font-mono text-red-300">C{c.id}</td><td className="td num">{len(c.x, unit, false)}</td><td className="td num">{len(c.y, unit, false)}</td>
-                <td className="td num">{fmt(c.interior_angle_deg, 1)}°</td><td className="td"><Badge tone={c.type === 'reflex' ? 'warn' : 'neutral'}>{c.type}</Badge></td></tr>)}</DataTable></Card>
+                <td className="td num">{fmt(c.interior_angle_deg, 1)}° <span className={c.type === 'reflex' ? 'text-warn' : 'text-faint'}>{c.angle_class}</span></td><td className="td num">{c.uncertainty_mm.toFixed(1)}{c.inferred && <span title="extrapolated corner" className="ml-1 text-warn">*</span>}</td></tr>)}</DataTable></Card>
+            {(room.interior_walls.length > 0 || room.junction_corners.length > 0) && <Card title="Interior walls & internal junctions" pad={false} className="md:col-span-2"><DataTable maxH="max-h-56" head={['Item', 'Detail', `Length (${unit})`, 'Position', '±1σ mm']}>
+              {room.interior_walls.map((w: any) => <tr key={'i' + w.id}><td className="td font-mono text-blue-300">INT{w.id}</td><td className="td text-mute">{w.note}</td><td className="td num">{len(w.length, unit, false)}</td><td className="td num">{len(w.start[0], unit, false)}, {len(w.start[1], unit, false)} → {len(w.end[0], unit, false)}, {len(w.end[1], unit, false)}</td><td className="td">—</td></tr>)}
+              {room.junction_corners.map((j: any) => <tr key={'j' + j.id}><td className="td font-mono text-violet-300">J{j.id}</td><td className="td text-mute">interior wall {j.interior_wall} meets W{j.boundary_wall}{j.inferred ? ` (extrapolated ${(j.extrapolation_m * 1000).toFixed(0)} mm)` : ''}</td><td className="td">—</td><td className="td num">{len(j.x, unit, false)}, {len(j.y, unit, false)}</td><td className="td num">{j.uncertainty_mm.toFixed(1)}</td></tr>)}</DataTable></Card>}
           </div>}
+          {result && <AssessmentCard result={result} jobId={job.id} />}
+          {result && <Stage2Panel result={result} jobId={job.id} unit={unit} />}
         </div>
 
         <div className="space-y-4 xl:col-span-1 lg:col-span-2">
@@ -128,9 +135,11 @@ export default function Room() {
               <div className="grid grid-cols-2 gap-2.5">
                 {[['Length', len(result.summary.length, unit)], ['Width', len(result.summary.width, unit)], ['Ceiling height', len(result.summary.ceiling_height, unit)], ['Floor area', area(result.summary.area, unit)], ['Perimeter', len(result.summary.perimeter, unit)], ['Shape', result.summary.shape]].map(([k, v]) =>
                   <div key={k} className="rounded-md border border-line-soft bg-surface/60 px-3 py-2"><div className="label">{k}</div><div className="mt-0.5 text-[15px] font-semibold tabular-nums">{v}</div></div>)}</div>
-              <div className="mt-3"><KV dense rows={[['Rooms detected', result.summary.room_count], ['Walls / corners', `${result.summary.wall_count} / ${result.summary.corner_count}`],
-                ['Ceiling plane', result.ceiling.detected ? <Badge tone="ok">detected</Badge> : <Badge tone="warn">estimated</Badge>], ['Floor plane', result.floor.detected ? <Badge tone="ok">detected</Badge> : <Badge tone="warn">estimated</Badge>]]} /></div>
+              <div className="mt-3"><KV dense rows={[['Rooms detected', result.summary.room_count], ['Walls / corners / interior', `${result.summary.wall_count} / ${result.summary.corner_count} / ${result.summary.interior_wall_count}`], ['Objects rejected as furniture', result.stats.objects_rejected],
+                ['Ceiling plane', result.ceiling.detected ? <Badge tone="ok">detected</Badge> : <Badge tone="warn">estimated</Badge>], ['Floor plane', result.floor.detected ? <Badge tone="ok">detected</Badge> : <Badge tone="warn">not observed</Badge>]]} /></div>
             </Card>
+            <ElevationsCard result={result} unit={unit} />
+            <ReliabilityCard result={result} />
             <Warnings items={result.warnings} />
             <Card title="Processing summary" icon={<Layers size={15} className="text-brand-300" />}>
               <KV dense rows={[['Engine', result.stats.engine], ['Up axis', result.orientation.up_axis], ['Tilt corrected', `${fmt(result.orientation.tilt_corrected_deg, 2)}°`], ['Plan rotated (yaw)', `${fmt(result.orientation.yaw_alignment_deg, 2)}°`],

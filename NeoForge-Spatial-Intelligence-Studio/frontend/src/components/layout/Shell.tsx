@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
-import { Boxes, Building2, Camera, CircleDot, ClipboardCheck, FolderKanban, History, LayoutDashboard, Menu, PackageOpen, Ruler, Settings, X, CheckCircle2, AlertTriangle, XCircle, Info, KeyRound } from 'lucide-react'
+import { Boxes, Building2, FlaskConical, Camera, CircleDot, ClipboardCheck, FolderKanban, History, LayoutDashboard, Menu, PackageOpen, Ruler, Settings, X, CheckCircle2, AlertTriangle, XCircle, Info, KeyRound } from 'lucide-react'
 import { useApp } from '../../lib/app'
 import { Btn, cx } from '../ui'
 import { api, setApiKey } from '../../lib/api'
@@ -24,6 +24,7 @@ const NAV = [
   { to: '/projects', label: 'Projects & Datasets', icon: FolderKanban },
   { to: '/history', label: 'Processing History', icon: History },
   { to: '/validation', label: 'Accuracy & Validation', icon: ClipboardCheck },
+  { to: '/tests', label: 'Test Dashboard', icon: FlaskConical },
   { to: '/export', label: 'Export Center', icon: PackageOpen },
   { to: '/settings', label: 'Settings', icon: Settings },
 ] as const

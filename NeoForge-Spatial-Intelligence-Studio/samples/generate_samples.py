@@ -13,7 +13,7 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "backend"))
-from neoforge.synthetic import L_ROOM, RECT_ROOM, project, synth_room, wall_scene  # noqa: E402
+from neoforge.synthetic import DIAG_ROOM, L_ROOM, RECT_ROOM, project, synth_room, synth_scene, wall_scene  # noqa: E402
 
 
 def write_ply(path, pts):
@@ -62,6 +62,21 @@ def main():
     manifest.append({"name": "room_small_yup", "module": "room", "title": "Small Y-up room · LAS",
                      "description": "4.4 m x 3.1 m room stored with Y as the up axis in a LAS file with large georeference offsets; exercises auto up-axis detection.",
                      "files": {"pointcloud": "room/room_small_yup.las", "reference": "room/room_small_yup_reference.csv"}})
+
+    # ---- hard room conditions (furniture + occlusion + diagonal wall + missing floor, and an interior partition)
+    furn = [(1.6, 3.9, 1.8, 0.9, 0.75), (4.6, 0.9, 1.0, 1.0, 0.5), (0.35, 2.2, 0.6, 1.8, 2.15), (2.8, 2.4, 0.9, 0.9, 0.8)]
+    pts, tr = synth_scene(DIAG_ROOM, height=2.6, furniture=furn, floor=False, scanner=[(2.5, 3.0, 1.2), (4.0, 1.5, 1.2)], yaw_deg=21, seed=21, offset=(12.0, 7.0, 101.3))
+    np.savetxt(HERE / "room/room_hard_diagonal_nofloor.xyz", pts, fmt="%.4f")
+    (HERE / "room/room_hard_diagonal_nofloor_reference.csv").write_text("name,value,unit\narea,28.0,m\nperimeter,20.828,m\nceiling_height,2.6,m\n")
+    manifest.append({"name": "room_hard_diagonal_nofloor", "module": "room", "title": "Hard case: diagonal + furnished + no floor",
+                     "description": "Pentagon with a 45 deg diagonal wall (28 m2), four furniture pieces incl. a 2.15 m wardrobe, NO floor returns, two scanner stations, floor offset 101.3 m. Ceiling height must be reported as ESTIMATED.",
+                     "files": {"pointcloud": "room/room_hard_diagonal_nofloor.xyz", "reference": "room/room_hard_diagonal_nofloor_reference.csv"}})
+    pts, tr = synth_scene([(0, 0), (7, 0), (7, 4), (3.5, 4), (3.5, 6.5), (0, 6.5)], height=2.6, partitions=[((2.0, 0), (2.0, 2.5))], scanner=[(1.0, 4.0, 1.2), (5.0, 1.0, 1.2), (3.0, 1.0, 1.2)], yaw_deg=-17, seed=22)
+    write_ply(HERE / "room/room_internal_partition.ply", pts)
+    (HERE / "room/room_internal_partition_reference.csv").write_text(f"name,value,unit\narea,{tr['area']:.3f},m\nceiling_height,2.6,m\n")
+    manifest.append({"name": "room_internal_partition", "module": "room", "title": "L-shaped room with interior partition",
+                     "description": "Concave L outline (reflex corner) with a 2.5 m full-height interior partition; shows interior wall + internal junction detection.",
+                     "files": {"pointcloud": "room/room_internal_partition.ply", "reference": "room/room_internal_partition_reference.csv"}})
 
     # ---- drywall joints -----------------------------------------------------------------------------------
     jx, jy = (-0.594, 0.614), (0.5,)

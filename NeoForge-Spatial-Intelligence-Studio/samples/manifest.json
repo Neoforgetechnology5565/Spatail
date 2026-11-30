@@ -30,6 +30,26 @@
     }
   },
   {
+    "name": "room_hard_diagonal_nofloor",
+    "module": "room",
+    "title": "Hard case: diagonal + furnished + no floor",
+    "description": "Pentagon with a 45 deg diagonal wall (28 m2), four furniture pieces incl. a 2.15 m wardrobe, NO floor returns, two scanner stations, floor offset 101.3 m. Ceiling height must be reported as ESTIMATED.",
+    "files": {
+      "pointcloud": "room/room_hard_diagonal_nofloor.xyz",
+      "reference": "room/room_hard_diagonal_nofloor_reference.csv"
+    }
+  },
+  {
+    "name": "room_internal_partition",
+    "module": "room",
+    "title": "L-shaped room with interior partition",
+    "description": "Concave L outline (reflex corner) with a 2.5 m full-height interior partition; shows interior wall + internal junction detection.",
+    "files": {
+      "pointcloud": "room/room_internal_partition.ply",
+      "reference": "room/room_internal_partition_reference.csv"
+    }
+  },
+  {
     "name": "drywall_joints",
     "module": "joints",
     "title": "Wall with 3 joints \u00b7 RGB-D",

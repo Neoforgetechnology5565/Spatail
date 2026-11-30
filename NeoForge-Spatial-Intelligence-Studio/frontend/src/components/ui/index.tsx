@@ -122,6 +122,7 @@ export function FieldRow({ f, value, onChange }: { f: Field; value: any; onChang
     <div className="grid grid-cols-[1fr,142px] gap-2 items-center" title={f.hint}>
       <label className="text-mute leading-4">{f.label}{f.unit && <span className="text-faint"> ({f.unit})</span>}</label>
       {f.type === 'number' && <NumInput value={value} onChange={onChange} min={f.min} max={f.max} step={f.step} />}
+      {f.type === 'optnum' && <input type="number" className="input font-mono tabular-nums" placeholder="not set" value={value ?? ''} step="any" onChange={e => onChange(e.target.value === '' ? null : parseFloat(e.target.value))} />}
       {f.type === 'select' && <select className="input !py-1.5" value={value} onChange={e => onChange(e.target.value)}>{f.options!.map(o => <option key={o.v} value={o.v}>{o.l}</option>)}</select>}
       {f.type === 'bool' && <div className="justify-self-end"><Toggle checked={!!value} onChange={onChange} /></div>}
     </div>

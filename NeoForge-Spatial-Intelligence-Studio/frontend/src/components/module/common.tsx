@@ -6,10 +6,11 @@ import { ensureProject, useApp } from '../../lib/app'
 import { Btn, Callout, Select } from '../ui'
 
 export const FORMAT_INFO: Record<string, { label: string; hint: string }> = {
-  dxf: { label: 'DXF', hint: 'CAD floor plan with dimensions' }, svg: { label: 'SVG', hint: 'Vector floor plan' }, png: { label: 'PNG', hint: 'Image' },
-  csv: { label: 'CSV', hint: 'Coordinates table' }, json: { label: 'JSON', hint: 'Full structured result' }, ply: { label: 'PLY', hint: 'Segmented point cloud' }, report: { label: 'Report', hint: 'Printable HTML report' },
+  dxf: { label: 'DXF', hint: 'Layered CAD floor plan with dimensions' }, svg: { label: 'SVG', hint: 'Vector floor plan' }, png: { label: 'PNG', hint: 'Image' },
+  pdf: { label: 'PDF', hint: 'Technical assessment report' }, assessment: { label: 'Assessment', hint: 'Reliability + conclusions JSON' },
+  csv: { label: 'CSV', hint: 'Coordinates table' }, json: { label: 'JSON', hint: 'Structured geometry + reliability (schema 2.0)' }, ply: { label: 'PLY', hint: 'Segmented point cloud' }, report: { label: 'Report', hint: 'Printable HTML report' },
 }
-export const MODULE_FORMATS: Record<string, string[]> = { room: ['dxf', 'svg', 'png', 'csv', 'json', 'ply', 'report'], joints: ['csv', 'json', 'png', 'report'], screws: ['csv', 'json', 'png', 'report'] }
+export const MODULE_FORMATS: Record<string, string[]> = { room: ['dxf', 'json', 'pdf', 'assessment', 'svg', 'png', 'csv', 'ply', 'report'], joints: ['csv', 'json', 'png', 'report'], screws: ['csv', 'json', 'png', 'report'] }
 
 export function ExportBar({ jobId, module, compact }: { jobId: string; module: string; compact?: boolean }) {
   const { unit, toast } = useApp()

@@ -1,6 +1,6 @@
 // Declarative parameter schemas rendered by <ParamForm/> on the module pages and in Settings.
 export interface Field {
-  key: string; label: string; type: 'number' | 'select' | 'bool'; hint?: string; unit?: string
+  key: string; label: string; type: 'number' | 'select' | 'bool' | 'optnum'; hint?: string; unit?: string
   min?: number; max?: number; step?: number; options?: { v: string; l: string }[]; advanced?: boolean
 }
 
@@ -16,8 +16,12 @@ export const ROOM_FIELDS: Field[] = [
   { key: 'max_planes', label: 'Max planes', type: 'number', min: 4, max: 100, step: 1, advanced: true },
   { key: 'min_wall_length', label: 'Min wall length', type: 'number', unit: 'm', min: 0.1, max: 5, step: 0.05, advanced: true },
   { key: 'min_wall_height_ratio', label: 'Min wall height ratio', type: 'number', min: 0.1, max: 1, step: 0.05, hint: 'Fraction of room height a plane must span to count as a wall.', advanced: true },
-  { key: 'regularize', label: 'Regularise (Manhattan snap)', type: 'bool', hint: 'Snap near-axis-aligned walls to exact right angles.' },
-  { key: 'regularize_tol_deg', label: 'Snap tolerance', type: 'number', unit: '°', min: 1, max: 20, step: 0.5, advanced: true },
+  { key: 'floor_elevation', label: 'Floor elevation (reference)', type: 'optnum', unit: 'input unit', hint: 'Optional user-defined floor level along the up axis (coordinate value in the file). Use when floor returns are missing.' },
+  { key: 'ceiling_height_user', label: 'Room height (reference)', type: 'optnum', unit: 'input unit', hint: 'Optional user-defined height: floor = ceiling elevation − this value.' },
+  { key: 'object_top_gap', label: 'Object height margin', type: 'number', unit: 'm', min: 0.05, max: 1.5, step: 0.05, hint: 'Vertical planes whose top is lower than the walls by more than this are treated as furniture.', advanced: true },
+  { key: 'accuracy_target_mm', label: 'Accuracy target (validation)', type: 'number', unit: 'mm', min: 1, max: 200, step: 1, hint: 'Used only to evaluate reference measurements; never assumed to be achieved.', advanced: true },
+  { key: 'regularize', label: 'Snap walls to 90° grid', type: 'bool', hint: 'OFF preserves true wall orientation (diagonal / oblique walls). Enable only for strictly rectilinear buildings.' },
+  { key: 'regularize_tol_deg', label: 'Snap tolerance', type: 'number', unit: '°', min: 0.5, max: 10, step: 0.5, advanced: true },
   { key: 'footprint_resolution', label: 'Footprint resolution', type: 'number', unit: 'm', min: 0.01, max: 0.2, step: 0.005, advanced: true },
   { key: 'gap_closing', label: 'Opening bridge width', type: 'number', unit: 'm', min: 0, max: 2, step: 0.05, hint: 'Doors/windows narrower than this are bridged in the outline.', advanced: true },
   { key: 'simplify_eps', label: 'Outline simplification', type: 'number', unit: 'm', min: 0.01, max: 0.5, step: 0.01, advanced: true },

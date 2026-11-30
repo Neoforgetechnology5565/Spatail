@@ -2,19 +2,19 @@
 
 All processing is classical, deterministic and local (Open3D, OpenCV, NumPy, SciPy, scikit-learn). Internally everything is in **metres**.
 
-## 1. Indoor Room Geometry (`backend/neoforge/modules/room/pipeline.py`)
-1. **Import & validation** – XYZ/TXT/CSV/PTS (delimiter and header auto-detected), PLY/PCD (Open3D), LAS/LAZ (laspy + lazrs). Non-finite points dropped; <100 points, unreadable or unsupported files raise a user-facing error. Metadata: point count, ranges, bbox, density, colour, warnings (e.g. probable unit mismatch).
-2. **Units & up-axis** – coordinates scaled from the chosen input unit; up axis auto-detected from height histograms (two strong, well-separated peaks = floor/ceiling) or set manually.
-3. **Cleaning** – voxel down-sampling (auto-enlarged for >700 k points), **statistical outlier removal** (k neighbours, std ratio).
-4. **Plane segmentation** – sequential **RANSAC** (Open3D `segment_plane`; NumPy fallback if Open3D cannot load). Planes within 25° of horizontal define the **tilt** of the scan, which is corrected (Rodrigues rotation) and RANSAC is re-run.
-5. **Floor / ceiling** – large horizontal planes; lowest = floor, highest = ceiling (≥1.5 m apart). Ceiling height = Δz of plane medians. If a plane is missing the value is *estimated* from height percentiles and flagged.
-6. **Walls** – near-vertical planes spanning ≥50 % of room height and ≥0.5 m length; 2-D total-least-squares line fit per wall; collinear fragments merged; **yaw alignment** to the dominant (Manhattan) direction and optional exact right-angle snapping (tolerance configurable).
-7. **Footprint** – raster occupancy of wall + floor points → morphological closing (bridges doors/windows narrower than *opening bridge width*) → flood-fill → connected components (multiple rooms) → contour → polygon simplification.
-8. **Corners & dimensions** – polygon edges are snapped to the fitted wall lines; **corners are intersections of adjacent wall lines** (so they are exact even where the scan is occluded); short chamfers collapse. Wall lengths, perimeter, area (shoelace), room length/width (minimum-area rectangle), interior angles (convex/reflex) are computed. Walls without a fitted plane are marked *inferred*.
-9. **Output frame** – origin at the lower-left of the footprint, floor Z = 0. The 4×4 raw→plan transform is stored in the JSON export.
-10. **Exports** – DXF (R2010, layers NF_WALLS/NF_CORNERS/NF_DIMENSIONS/NF_TEXT, real aligned DIMENSION entities, `$INSUNITS` = chosen unit), SVG, PNG, CSV, JSON, PLY (colour = segment label), HTML report.
-
-Limits: needs floor and ≥2 walls to be visible; assumes planar vertical walls and a flat ceiling; free-standing pillars/holes inside the outline are filled; tilt >25° from the chosen axis is not corrected; scans of a single object or fragment are refused with an explanation.
+## 1. Indoor Room Geometry (`backend/neoforge/modules/room/` — engine v2)
+1. **Import & validation** – XYZ/TXT/CSV/PTS, PLY/PCD (Open3D), LAS/LAZ (laspy). Non-finite points dropped; unreadable / <100 point files rejected with an explanation.
+2. **Units, up-axis, cleaning** – unit scaling; up-axis from height-histogram peaks; voxel down-sampling; statistical outlier removal.
+3. **Normals + tilt** – Open3D normal estimation (kNN-PCA fallback). Horizontal-normal points → RANSAC → scan tilt corrected (Rodrigues).
+4. **Horizontal surfaces** – RANSAC on vertical-normal points; large planes near the wall tops = ceiling (levels listed if several), near the wall bases = floor. **Floor is optional.**
+5. **Wall planes** – RANSAC on horizontal-normal points; per plane a 2-D total-least-squares line, density clustering (region growing) in (along-wall, height) → **observed ranges**, outlier-free inliers, propagated line uncertainty (σ offset, σ angle).
+6. **Architecture vs objects** – a plane is rejected as an *object* when its top is lower than the wall tops, it is too short/low, or a wall is visible behind it. Everything rejected is listed with its reason.
+7. **Vertical datum** – priority: user floor elevation → user room height → measured floor plane → floor edge estimated from the wall-height point density. Each elevation carries `source`, `measured|estimated` and σ. Ceiling elevation in scan coordinates is always available (relative measurement).
+8. **Outline** – plane lines (clipped to the scene) + raster-contour edges that no wall explains are polygonised (Shapely); cells with interior evidence (ceiling/floor/closed-wall mask) are unioned → corners are **exact intersections of fitted planes**, any angle, no 90° forcing (`regularize` defaults to OFF).
+9. **Interior walls** – a plane whose both sides lie inside the outline; junction corners with extrapolation distance.
+10. **Observed vs inferred** – every outline edge is split into observed ranges (scan returns within ~12 cm) and inferred stretches (dashed in plan/DXF); corner uncertainty is propagated from the two lines and the extrapolation lever arm; wall-length σ from its two corner covariances; height σ from ceiling and floor σ.
+11. **Reliability & report** – `analysis.py`: density, completeness, noise, outliers, residuals, confidence, anomaly rules, conclusions, recommendations; PDF/JSON export.
+Limits: see `PROJECT1_PRELIMINARY_EVALUATION.md`.
 
 ## 2. Drywall joint detection (`modules/joints/detector.py`)
 Preprocessing → percentile **normalisation**, denoise (none/Gaussian/median/bilateral/NL-means), **illumination flattening**, **CLAHE**, **unsharp** edge enhancement, local-std **texture map**.

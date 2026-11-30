@@ -78,6 +78,7 @@ function Scene(p: ViewerProps & { bounds: { c: THREE.Vector3; r: number } }) {
                   <Line points={[[x1, y1, 0], [x2, y2, 0], [x2, y2, H], [x1, y1, H], [x1, y1, 0]]} color={col} lineWidth={hi ? 3 : 1.2} />
                 </group>) : null
             })}
+            {overlays.walls && (room.interior_walls ?? []).map((w: any) => <group key={'i' + w.id}><Line points={[[w.start[0], w.start[1], 0], [w.end[0], w.end[1], 0], [w.end[0], w.end[1], H], [w.start[0], w.start[1], H], [w.start[0], w.start[1], 0]]} color="#60a5fa" lineWidth={1.6} /></group>)}
             {overlays.corners && room.corners.map((c: any) => (
               <group key={c.id}>
                 <mesh position={[c.x, c.y, 0]}><sphereGeometry args={[sr, 14, 14]} /><meshBasicMaterial color="#ef4444" /></mesh>

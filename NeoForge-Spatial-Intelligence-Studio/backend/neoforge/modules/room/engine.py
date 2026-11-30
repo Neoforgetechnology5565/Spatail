@@ -152,7 +152,7 @@ def run(path, params: dict | None = None) -> tuple[dict, dict]:  # noqa: C901
     elif p.ceiling_height_user is not None:
         z_floor, floor_src, sig_floor = z_ceil - p.ceiling_height_user * S, "user_height", 0.0
     elif floor_pl:
-        z_floor, floor_src, sig_floor = floor_pl["z"], "plane", max(floor_pl["rms"] / math.sqrt(max(floor_pl["n"] / 20, 4)), 0.001)
+        z_floor, floor_src, sig_floor = floor_pl["z"], "plane", math.sqrt(floor_pl["rms"] ** 2 / max(floor_pl["n"] / 20, 4) + (p.sensor_sigma_mm / 1000.0) ** 2)
     else:
         z_floor, sig_floor, nvals = _estimate_floor_from_walls(cl, big)
         floor_src = "wall_bottom"
@@ -395,8 +395,8 @@ def run(path, params: dict | None = None) -> tuple[dict, dict]:  # noqa: C901
     ci = subsample(cl_f, p.max_preview_points, p.seed)
 
     prim = rooms[0]
-    sig_c = ceil_pl["rms"] / math.sqrt(max(ceil_pl["n"] / 20, 4)) if ceil_pl else 0.02
-    sigma_h = math.sqrt(sig_c ** 2 + (sig_floor ** 2 if sig_floor is not None else 0.0) + 2 * sig2)
+    sig_c = math.sqrt(ceil_pl["rms"] ** 2 / max(ceil_pl["n"] / 20, 4) + sig2) if ceil_pl else 0.02
+    sigma_h = math.sqrt(sig_c ** 2 + (sig_floor ** 2 if sig_floor is not None else 0.0))
     # ceiling coverage over the footprint (10 cm cells)
     ceil_cov = None
     if ceil_pl:

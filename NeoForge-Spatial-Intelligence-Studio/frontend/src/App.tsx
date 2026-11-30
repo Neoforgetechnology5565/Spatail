@@ -12,6 +12,7 @@ const Projects = lazy(() => import('./pages/Projects'))
 const HistoryPage = lazy(() => import('./pages/History'))
 const Validation = lazy(() => import('./pages/Validation'))
 const ExportCenter = lazy(() => import('./pages/ExportCenter'))
+const Tests = lazy(() => import('./pages/Tests'))
 const SettingsPage = lazy(() => import('./pages/Settings'))
 
 export default function App() {
@@ -30,6 +31,7 @@ export default function App() {
           <Route path="history" element={<HistoryPage />} />
           <Route path="validation" element={<Validation />} />
           <Route path="export" element={<ExportCenter />} />
+          <Route path="tests" element={<Tests />} />
           <Route path="settings" element={<SettingsPage />} />
           <Route path="*" element={<Dashboard />} />
         </Route>
