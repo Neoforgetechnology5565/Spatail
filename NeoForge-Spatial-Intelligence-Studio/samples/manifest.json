@@ -2,7 +2,7 @@
   {
     "name": "room_rectangular",
     "module": "room",
-    "title": "Rectangular office (synthetic XYZ)",
+    "title": "Rectangular office · XYZ",
     "description": "5.2 m x 3.8 m room, 2.6 m ceiling, yawed 17 deg and tilted 1 deg, with door opening, furniture and stray outlier points.",
     "files": {
       "pointcloud": "room/room_rectangular.xyz",
@@ -12,7 +12,7 @@
   {
     "name": "room_L_shaped",
     "module": "room",
-    "title": "L-shaped room (synthetic PLY)",
+    "title": "L-shaped room · PLY",
     "description": "Concave L-shaped floor plan (23.75 m2, 2.8 m ceiling) rotated -25 deg: tests concave corners and non-axis-aligned scans.",
     "files": {
       "pointcloud": "room/room_L_shaped.ply",
@@ -22,7 +22,7 @@
   {
     "name": "room_small_yup",
     "module": "room",
-    "title": "Small room, Y-up LAS (synthetic)",
+    "title": "Small Y-up room · LAS",
     "description": "4.4 m x 3.1 m room stored with Y as the up axis in a LAS file with large georeference offsets; exercises auto up-axis detection.",
     "files": {
       "pointcloud": "room/room_small_yup.las",
@@ -32,7 +32,7 @@
   {
     "name": "drywall_joints",
     "module": "joints",
-    "title": "Drywall wall with 3 joints (synthetic RGB-D)",
+    "title": "Wall with 3 joints · RGB-D",
     "description": "Simulated 1280x960 RGB + 16-bit depth (mm) of a wall with 2 vertical and 1 horizontal joint, uneven lighting, sensor noise and depth dropouts. Reference = true 3D mid-point of each joint (camera frame).",
     "files": {
       "rgb": "joints/wall_rgb.png",
@@ -50,7 +50,7 @@
   {
     "name": "drywall_screws",
     "module": "screws",
-    "title": "Drywall screw grid (synthetic RGB-D close-up)",
+    "title": "Screw grid (35) · RGB-D",
     "description": "Simulated close-up (0.7 m) with a 7 x 5 grid of 35 recessed screw heads, noise, mottled drywall texture and depth dropouts. Reference = true 3D head positions (camera frame).",
     "files": {
       "rgb": "screws/screws_rgb.png",

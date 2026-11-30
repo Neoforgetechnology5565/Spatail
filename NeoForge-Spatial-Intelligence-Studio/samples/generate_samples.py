@@ -45,21 +45,21 @@ def main():
     np.savetxt(HERE / "room/room_rectangular.xyz", pts, fmt="%.4f")
     (HERE / "room/room_rectangular_reference.csv").write_text(
         "name,value,unit\nroom_length,5.2,m\nroom_width,3.8,m\nceiling_height,2.6,m\narea,19.76,m\n")
-    manifest.append({"name": "room_rectangular", "module": "room", "title": "Rectangular office (synthetic XYZ)",
+    manifest.append({"name": "room_rectangular", "module": "room", "title": "Rectangular office · XYZ",
                      "description": "5.2 m x 3.8 m room, 2.6 m ceiling, yawed 17 deg and tilted 1 deg, with door opening, furniture and stray outlier points.",
                      "files": {"pointcloud": "room/room_rectangular.xyz", "reference": "room/room_rectangular_reference.csv"}})
 
     pts = synth_room(L_ROOM, height=2.8, yaw_deg=-25, seed=12, offset=(10, 4, 0))
     write_ply(HERE / "room/room_L_shaped.ply", pts)
     (HERE / "room/room_L_shaped_reference.csv").write_text("name,value,unit\nceiling_height,2.8,m\narea,23.75,m\nperimeter,22.0,m\n")
-    manifest.append({"name": "room_L_shaped", "module": "room", "title": "L-shaped room (synthetic PLY)",
+    manifest.append({"name": "room_L_shaped", "module": "room", "title": "L-shaped room · PLY",
                      "description": "Concave L-shaped floor plan (23.75 m2, 2.8 m ceiling) rotated -25 deg: tests concave corners and non-axis-aligned scans.",
                      "files": {"pointcloud": "room/room_L_shaped.ply", "reference": "room/room_L_shaped_reference.csv"}})
 
     pts = synth_room([(0, 0), (4.4, 0), (4.4, 3.1), (0, 3.1)], height=2.4, yaw_deg=40, up_axis="y", seed=13, offset=(120.0, 5.0, 33.0))
     write_las(HERE / "room/room_small_yup.las", pts)
     (HERE / "room/room_small_yup_reference.csv").write_text("name,value,unit\nroom_length,4.4,m\nroom_width,3.1,m\nceiling_height,2.4,m\n")
-    manifest.append({"name": "room_small_yup", "module": "room", "title": "Small room, Y-up LAS (synthetic)",
+    manifest.append({"name": "room_small_yup", "module": "room", "title": "Small Y-up room · LAS",
                      "description": "4.4 m x 3.1 m room stored with Y as the up axis in a LAS file with large georeference offsets; exercises auto up-axis detection.",
                      "files": {"pointcloud": "room/room_small_yup.las", "reference": "room/room_small_yup_reference.csv"}})
 
@@ -74,7 +74,7 @@ def main():
         m = (a + b) / 2
         ref.append(f"JR{i},{m[0]:.4f},{m[1]:.4f},{m[2]:.4f},m")
     (HERE / "joints/wall_reference.csv").write_text("\n".join(ref) + "\n")
-    manifest.append({"name": "drywall_joints", "module": "joints", "title": "Drywall wall with 3 joints (synthetic RGB-D)",
+    manifest.append({"name": "drywall_joints", "module": "joints", "title": "Wall with 3 joints · RGB-D",
                      "description": "Simulated 1280x960 RGB + 16-bit depth (mm) of a wall with 2 vertical and 1 horizontal joint, uneven lighting, sensor noise and depth dropouts. Reference = true 3D mid-point of each joint (camera frame).",
                      "files": {"rgb": "joints/wall_rgb.png", "depth": "joints/wall_depth.png", "reference": "joints/wall_reference.csv"},
                      "calibration": {k: round(float(cam[k]), 4) for k in ("fx", "fy", "cx", "cy")} | {"depth_scale": 0.001}})
@@ -86,7 +86,7 @@ def main():
     cv2.imwrite(str(HERE / "screws/screws_depth.png"), depth)
     ref = ["id,x,y,z,unit"] + [f"SR{i},{s['xyz_cam'][0]:.4f},{s['xyz_cam'][1]:.4f},{s['xyz_cam'][2]:.4f},m" for i, s in enumerate(truth["screws"], 1)]
     (HERE / "screws/screws_reference.csv").write_text("\n".join(ref) + "\n")
-    manifest.append({"name": "drywall_screws", "module": "screws", "title": "Drywall screw grid (synthetic RGB-D close-up)",
+    manifest.append({"name": "drywall_screws", "module": "screws", "title": "Screw grid (35) · RGB-D",
                      "description": "Simulated close-up (0.7 m) with a 7 x 5 grid of 35 recessed screw heads, noise, mottled drywall texture and depth dropouts. Reference = true 3D head positions (camera frame).",
                      "files": {"rgb": "screws/screws_rgb.png", "depth": "screws/screws_depth.png", "reference": "screws/screws_reference.csv"},
                      "calibration": {k: round(float(cam[k]), 4) for k in ("fx", "fy", "cx", "cy")} | {"depth_scale": 0.001}})

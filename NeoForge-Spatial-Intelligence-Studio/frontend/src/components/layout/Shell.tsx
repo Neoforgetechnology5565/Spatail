@@ -34,7 +34,7 @@ function Sidebar({ onNav }: { onNav?: () => void }) {
     <aside className="flex h-full w-[248px] shrink-0 flex-col border-r border-line bg-surface/95">
       <div className="flex items-center gap-2.5 px-4 h-14 border-b border-line">
         <Logo />
-        <div className="leading-tight"><div className="font-semibold tracking-tight">NeoForge</div><div className="text-[10px] uppercase tracking-[0.14em] text-cyan-300/80">Spatial Intelligence Studio</div></div>
+        <div className="leading-tight"><div className="font-semibold tracking-tight">NeoForge</div><div className="text-[9.5px] uppercase tracking-[0.08em] text-cyan-300/80 whitespace-nowrap">Spatial Intelligence Studio</div></div>
       </div>
       <nav className="flex-1 overflow-y-auto px-2.5 py-3 space-y-0.5">
         {NAV.map((n, i) => 'sep' in n

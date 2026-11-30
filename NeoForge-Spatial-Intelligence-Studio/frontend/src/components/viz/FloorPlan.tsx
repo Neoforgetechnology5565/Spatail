@@ -12,12 +12,12 @@ export default function FloorPlan({ result, unit, highlight, onSelect, height = 
     if (!rooms.length) return { x: 0, y: 0, w: 10, h: 10 }
     const all = rooms.flatMap(r => r.polygon as number[][])
     const xs = all.map(p => p[0]), ys = all.map(p => p[1])
-    const span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), 1), m = span * 0.2
+    const span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), 1), m = span * 0.13
     return { x: Math.min(...xs) - m, y: -Math.max(...ys) - m, w: Math.max(...xs) - Math.min(...xs) + 2 * m, h: Math.max(...ys) - Math.min(...ys) + 2 * m }
   }, [rooms])
   useEffect(() => setView(null), [fit])
   const v = view ?? fit
-  const span = Math.max(fit.w, fit.h) / 1.4
+  const span = Math.max(fit.w, fit.h) / 1.26
   const fs = (span * 0.026) * (v.w / fit.w)
   useEffect(() => {
     const el = ref.current; if (!el) return

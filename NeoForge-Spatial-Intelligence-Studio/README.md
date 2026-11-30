@@ -37,7 +37,7 @@ NeoForge-Spatial-Intelligence-Studio/
 ├── frontend/                               React + TypeScript + Tailwind + Three.js source
 │   └── dist/                               pre-built UI (no Node.js needed to run)
 ├── samples/                                bundled test datasets + generator (synthetic, with exact ground truth)
-├── docs/                                   ALGORITHMS.md · VALIDATION.md · DATASETS.md
+├── docs/                                   ALGORITHMS · VALIDATION · DATASETS · ACCEPTANCE_CHECKLIST
 └── scripts/package.sh                      rebuilds the release ZIP
 ```
 Tech stack — Frontend: React 18, TypeScript, Tailwind CSS, React-Three-Fiber/Three.js, Recharts. Backend: Python ≥3.10, FastAPI, Open3D, OpenCV, NumPy, SciPy, scikit-learn, ezdxf, laspy.

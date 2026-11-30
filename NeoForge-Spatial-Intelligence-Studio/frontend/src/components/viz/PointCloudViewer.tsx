@@ -64,7 +64,7 @@ function Scene(p: ViewerProps & { bounds: { c: THREE.Vector3; r: number } }) {
             {overlays.ceiling && H > 0 && <>
               <mesh position={[0, 0, H]}><shapeGeometry args={[shape]} /><meshBasicMaterial color="#22d3ee" transparent opacity={0.14} side={THREE.DoubleSide} depthWrite={false} /></mesh>
               <Line points={[...poly, poly[0]].map(([x, y]) => [x, y, H] as P3)} color="#22d3ee" lineWidth={1.6} />
-              <Html position={[poly[0][0], poly[0][1], H]} distanceFactor={bounds.r * 1.4} style={{ pointerEvents: 'none' }}><span className="rounded bg-cyan-400/20 border border-cyan-400/50 text-cyan-200 px-1.5 py-0.5 text-[11px] whitespace-nowrap">Ceiling z = {H.toFixed(3)} m</span></Html>
+              <Html position={[poly[0][0], poly[0][1], H]} style={{ pointerEvents: 'none' }}><span className="rounded bg-cyan-400/20 border border-cyan-400/50 text-cyan-200 px-1.5 py-0.5 text-[11px] whitespace-nowrap -translate-y-4 inline-block">Ceiling z = {H.toFixed(3)} m</span></Html>
             </>}
             {room.walls.map((w: any) => {
               const [x1, y1] = w.start, [x2, y2] = w.end
@@ -83,7 +83,7 @@ function Scene(p: ViewerProps & { bounds: { c: THREE.Vector3; r: number } }) {
                 <mesh position={[c.x, c.y, 0]}><sphereGeometry args={[sr, 14, 14]} /><meshBasicMaterial color="#ef4444" /></mesh>
                 {H > 0 && <mesh position={[c.x, c.y, H]}><sphereGeometry args={[sr * 0.8, 12, 12]} /><meshBasicMaterial color="#fca5a5" /></mesh>}
                 {H > 0 && <Line points={[[c.x, c.y, 0], [c.x, c.y, H]]} color="#ef4444" lineWidth={1} dashed dashSize={0.1} gapSize={0.08} />}
-                <Html position={[c.x, c.y, 0]} distanceFactor={bounds.r * 1.4} style={{ pointerEvents: 'none' }}><span className="rounded bg-black/70 border border-red-400/50 text-red-200 px-1 py-px text-[10.5px] whitespace-nowrap -translate-y-3 inline-block">C{c.id} ({c.x.toFixed(2)}, {c.y.toFixed(2)})</span></Html>
+                <Html position={[c.x, c.y, 0]} style={{ pointerEvents: 'none' }}><span className="rounded bg-black/70 border border-red-400/50 text-red-200 px-1 py-px text-[10.5px] whitespace-nowrap -translate-y-3 inline-block">C{c.id}</span></Html>
               </group>))}
           </group>)
       })}
@@ -91,7 +91,7 @@ function Scene(p: ViewerProps & { bounds: { c: THREE.Vector3; r: number } }) {
       {(markers ?? []).map((m, i) => {
         const q = T(frame, m.pos), hi = highlightId === m.id
         return <group key={i} position={q}><mesh><sphereGeometry args={[bounds.r * (hi ? 0.018 : 0.01), 14, 14]} /><meshBasicMaterial color={hi ? '#ffffff' : m.color ?? '#22d3ee'} /></mesh>
-          {(hi || (markers?.length ?? 0) <= 40) && m.label && <Html distanceFactor={bounds.r * 1.6} style={{ pointerEvents: 'none' }}><span className="rounded bg-black/70 text-cyan-200 px-1 text-[10px] whitespace-nowrap -translate-y-4 inline-block">{m.label}</span></Html>}</group>
+          {(hi || (markers?.length ?? 0) <= 40) && m.label && <Html style={{ pointerEvents: 'none' }}><span className="rounded bg-black/70 text-cyan-200 px-1 text-[10px] whitespace-nowrap -translate-y-4 inline-block">{m.label}</span></Html>}</group>
       })}
     </>
   )

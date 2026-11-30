@@ -112,14 +112,13 @@ export default function Room() {
               {tab === 'raw' && cloud && <Badge tone="brand">{cloud.count.toLocaleString()} preview points (raw coordinates, centred)</Badge>}</div>}
           </Card>
           {room && <div className="grid gap-4 md:grid-cols-2">
-            <Card title="Walls" pad={false}><DataTable maxH="max-h-72" head={['#', 'Start (x, y)', 'End (x, y)', `Length (${unit})`, 'Angle', 'Plane', 'Support']}>
+            <Card title="Walls" pad={false}><DataTable maxH="max-h-72" head={['#', `Length (${unit})`, 'From (x, y)', 'Angle', 'Plane', 'Supp.']}>
               {room.walls.map((w: any) => <tr key={w.id} onClick={() => setSel(s => s === String(w.global_id) ? null : String(w.global_id))} className={`cursor-pointer hover:bg-raised/60 ${sel === String(w.global_id) ? 'bg-brand-500/10' : ''}`}>
-                <td className="td font-mono text-cyan-300">W{w.id}</td><td className="td num">{len(w.start[0], unit, false)}, {len(w.start[1], unit, false)}</td><td className="td num">{len(w.end[0], unit, false)}, {len(w.end[1], unit, false)}</td>
-                <td className="td num font-semibold">{len(w.length, unit, false)}</td><td className="td num">{fmt(w.orientation_deg, 1)}°</td>
+                <td className="td font-mono text-cyan-300">W{w.id}</td><td className="td num font-semibold">{len(w.length, unit, false)}</td><td className="td num">{len(w.start[0], unit, false)}, {len(w.start[1], unit, false)}</td><td className="td num">{fmt(w.orientation_deg, 1)}°</td>
                 <td className="td">{w.detected_plane ? <Badge tone="ok">RANSAC</Badge> : <Badge tone="warn">inferred</Badge>}</td><td className="td num">{(w.support_coverage * 100).toFixed(0)}%</td></tr>)}</DataTable></Card>
-            <Card title="Corners" pad={false}><DataTable maxH="max-h-72" head={['#', `X (${unit})`, `Y (${unit})`, 'Floor Z', 'Ceiling Z', 'Interior angle', 'Type']}>
+            <Card title="Corners" pad={false}><DataTable maxH="max-h-72" head={['#', `X (${unit})`, `Y (${unit})`, 'Angle', 'Type']}>
               {room.corners.map((c: any) => <tr key={c.id} className="hover:bg-raised/60"><td className="td font-mono text-red-300">C{c.id}</td><td className="td num">{len(c.x, unit, false)}</td><td className="td num">{len(c.y, unit, false)}</td>
-                <td className="td num">{len(c.z_floor, unit, false)}</td><td className="td num">{len(c.z_ceiling, unit, false)}</td><td className="td num">{fmt(c.interior_angle_deg, 1)}°</td><td className="td"><Badge tone={c.type === 'reflex' ? 'warn' : 'neutral'}>{c.type}</Badge></td></tr>)}</DataTable></Card>
+                <td className="td num">{fmt(c.interior_angle_deg, 1)}°</td><td className="td"><Badge tone={c.type === 'reflex' ? 'warn' : 'neutral'}>{c.type}</Badge></td></tr>)}</DataTable></Card>
           </div>}
         </div>
 

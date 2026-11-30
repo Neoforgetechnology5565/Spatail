@@ -26,17 +26,17 @@ const cfg: RgbdConfig = {
   table: ({ result, sel, setSel, unit }) => (
     <Card title={`Detected joints${result ? ` (${result.joints.length})` : ''}`} pad={false}>
       {!result ? <p className="p-4 text-mute text-[12px]">No results yet.</p> :
-        <DataTable maxH="max-h-80" head={['ID', 'Type', 'Pixel X', 'Pixel Y', `X (${unit})`, `Y (${unit})`, `Z (${unit})`, 'Angle °', `Length (${unit})`, 'Quality']}>
+        <DataTable maxH="max-h-80" head={['ID', 'Type', 'Pixel (x, y)', `X (${unit})`, `Y (${unit})`, `Z (${unit})`, 'Angle', `Len (${unit})`, 'Quality']}>
           {result.joints.map((j: any) => (
             <tr key={j.id} onClick={() => setSel(j.id)} className={`cursor-pointer hover:bg-raised/60 ${sel === j.id ? 'bg-brand-500/10' : ''}`}>
               <td className="td font-mono text-cyan-300">{j.id}</td>
               <td className="td"><Badge tone={j.orientation === 'vertical' ? 'warn' : 'brand'}>{j.orientation}</Badge></td>
-              <td className="td num">{fmt(j.pixel_x, 1)}</td><td className="td num">{fmt(j.pixel_y, 1)}</td>
+              <td className="td num">{fmt(j.pixel_x, 0)}, {fmt(j.pixel_y, 0)}</td>
               <td className="td num">{j.coordinate_valid ? len(j.spatial_x, unit, false) : '—'}</td><td className="td num">{j.coordinate_valid ? len(j.spatial_y, unit, false) : '—'}</td><td className="td num">{j.coordinate_valid ? len(j.spatial_z, unit, false) : '—'}</td>
               <td className="td num">{fmt(j.angle_deg, 1)}</td><td className="td num">{j.length_m != null ? len(j.length_m, unit, false) : '—'}</td>
               <td className="td"><ConfidenceBar v={j.confidence} /></td>
             </tr>))}
-          {!result.joints.length && <tr><td className="td text-mute" colSpan={10}>No joints passed the quality threshold.</td></tr>}
+          {!result.joints.length && <tr><td className="td text-mute" colSpan={9}>No joints passed the quality threshold.</td></tr>}
         </DataTable>}
       {result && <p className="px-4 py-2 text-[11px] text-faint border-t border-line-soft">Quality score is a heuristic combining edge coverage, contrast and length — not a probability or measured accuracy. Validate with reference coordinates in the Accuracy &amp; Validation center.</p>}
     </Card>),
