@@ -95,7 +95,8 @@ def _fbm(h, w, rng, octaves=5, base=8):
 
 def wall_scene(width=1280, height=960, hfov=62.0, dist=1.6, yaw_deg=8.0, pitch_deg=0.0, sheet_w=1.2192, sheet_h=2.4384,
                joint_x=(), joint_y=(), screws=(), seed=3, depth_noise_mm=1.5, dropout=0.03, light_gradient=0.25,
-               noise_sigma=3.0, joint_width_mm=4.0, tape=True):
+               noise_sigma=3.0, joint_width_mm=4.0, tape=True, joint_strength=1.0, depth_ridge_mm=1.2, screw_strength=1.0,
+               screw_radius=0.0045, screw_polarity=-1, occluders=(), depth_shift_px=0, depth_invalid_rects=(), depth_cam_offset=None):
     """Render a fronto-parallel-ish drywall surface with exact ground truth.
 
     Wall coordinates (u: right, v: down, metres) with wall origin where the optical axis would hit a
@@ -134,20 +135,20 @@ def wall_scene(width=1280, height=960, hfov=62.0, dist=1.6, yaw_deg=8.0, pitch_d
     for x in joint_x:  # vertical joints at wall coordinate u = x
         d = np.abs(wu - x)
         prof = np.exp(-(d / jw) ** 2) * (-10 if tape else -4) + np.exp(-(d / (jw * 5)) ** 2) * 5  # tape ridge + feathered mud
-        img += prof
-        depth -= np.exp(-(d / (jw * 3)) ** 2) * 0.0012
+        img += prof * joint_strength
+        depth -= np.exp(-(d / (jw * 3)) ** 2) * depth_ridge_mm / 1000
         pa, pb = np.array([x, -10.0, 0]), np.array([x, 10.0, 0])
         truth["joints"].append({"orientation": "vertical", "u": x})
     for y in joint_y:
         d = np.abs(wv - y)
-        img += np.exp(-(d / jw) ** 2) * (-10 if tape else -4) + np.exp(-(d / (jw * 5)) ** 2) * 5
-        depth -= np.exp(-(d / (jw * 3)) ** 2) * 0.0012
+        img += (np.exp(-(d / jw) ** 2) * (-10 if tape else -4) + np.exp(-(d / (jw * 5)) ** 2) * 5) * joint_strength
+        depth -= np.exp(-(d / (jw * 3)) ** 2) * depth_ridge_mm / 1000
         truth["joints"].append({"orientation": "horizontal", "v": y})
 
     for (su, sv) in screws:  # screw heads: dark recessed centre with bright rim + mud dimple
         d = np.sqrt((wu - su) ** 2 + (wv - sv) ** 2)
-        r = 0.0045
-        img += -55 * np.exp(-(d / (r * 0.8)) ** 2) + 18 * np.exp(-((d - r * 1.9) / (r * 0.7)) ** 2) - 6 * np.exp(-(d / (r * 4)) ** 2)
+        r = screw_radius
+        img += screw_strength * (screw_polarity * 55 * np.exp(-(d / (r * 0.8)) ** 2) - screw_polarity * 18 * np.exp(-((d - r * 1.9) / (r * 0.7)) ** 2) + screw_polarity * 6 * np.exp(-(d / (r * 4)) ** 2))
         depth += 0.0014 * np.exp(-(d / (r * 1.5)) ** 2)  # recessed (farther)
         pt = np.array([su, sv, 0.0]) @ R.T + p0
         truth["screws"].append({"u": su, "v": sv, "xyz_cam": pt.tolist()})
@@ -167,6 +168,18 @@ def wall_scene(width=1280, height=960, hfov=62.0, dist=1.6, yaw_deg=8.0, pitch_d
             cv2.circle(holes, (int(rng.integers(0, width)), int(rng.integers(0, height))), int(rng.integers(4, 22)), 1, -1)
         depth_mm[holes > 0] = 0
     depth_mm[:, :6] = 0  # sensor edge invalid
+    for (x0, y0, x1, y1) in occluders:   # nearby object hiding part of the wall (RGB grey, depth nearer)
+        bgr[y0:y1, x0:x1] = (90, 90, 95)
+        depth_mm[y0:y1, x0:x1] = np.clip(depth_mm[y0:y1, x0:x1] - 300, 0, None)
+    for (x0, y0, x1, y1) in depth_invalid_rects:
+        depth_mm[y0:y1, x0:x1] = 0
+    if depth_cam_offset is not None:        # depth sensor sits at a different position (stereo baseline) -> depth image in ITS frame
+        o = np.asarray(depth_cam_offset, float)
+        zz = ((p0 @ n) - (o @ n)) / tden   # ray-plane depth for rays leaving the offset origin (same intrinsics / orientation)
+        dm = zz * 1000 + rng.normal(0, depth_noise_mm, zz.shape)
+        depth_mm = np.clip(dm, 0, 65535)
+    if depth_shift_px:                      # RGB/depth registration error
+        depth_mm = np.roll(depth_mm, depth_shift_px, axis=1)
     cam = {"fx": fx, "fy": fx, "cx": cx, "cy": cy, "width": width, "height": height, "depth_scale": 0.001}
 
     # ground truth in pixels + camera frame

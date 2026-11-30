@@ -38,6 +38,11 @@ class ScrewParams:
     use_ml: bool = False
     clahe_clip: float = 2.0
     depth_window_frac: float = 0.5
+    working_min_m: float = 0.0
+    working_max_m: float = 99.0
+    backend: str = "classical"          # classical | onnx | hybrid
+    onnx_model_path: str = ""
+    onnx_conf: float = 0.35
 
     @classmethod
     def from_dict(cls, d: dict | None) -> "ScrewParams":
@@ -47,6 +52,10 @@ class ScrewParams:
             raise InputError("denoise must be none, gaussian, median or bilateral.")
         if p.polarity not in ("both", "dark", "bright"):
             raise InputError("polarity must be both, dark or bright.")
+        if p.backend not in ("classical", "onnx", "hybrid"):
+            raise InputError("backend must be classical, onnx or hybrid.")
+        if p.backend != "classical" and not p.onnx_model_path:
+            raise InputError("An ONNX model path is required for the onnx / hybrid backend.")
         if not (1 <= p.min_radius_px < p.max_radius_px <= 200):
             raise InputError("Require 1 <= min_radius_px < max_radius_px <= 200.")
         return p
@@ -150,7 +159,7 @@ def det_contour(enh, noise, rmin, rmax, circ_min, polarity):
 
 
 def fuse(cands: list[dict]) -> list[dict]:
-    prio = {"hough": 0, "contour": 1, "log": 2}
+    prio = {"onnx": -1, "hough": 0, "contour": 1, "log": 2}
     cands = sorted(cands, key=lambda c: (prio[c["det"]], -c["strength"]))
     clusters: list[list[dict]] = []
     for c in cands:
@@ -162,7 +171,7 @@ def fuse(cands: list[dict]) -> list[dict]:
         else:
             clusters.append([c])
     out = []
-    wts = {"hough": 1.5, "contour": 1.0, "log": 1.0}
+    wts = {"onnx": 2.0, "hough": 1.5, "contour": 1.0, "log": 1.0}
     for cl in clusters:
         w = np.array([wts[c["det"]] for c in cl])
         x = float(np.average([c["x"] for c in cl], weights=w))
@@ -218,29 +227,88 @@ def local_features(z, gx, gy, c) -> tuple[float, float, float, np.ndarray]:
 
 
 # ----------------------------------------------------------------------------------------- depth
-def lift_to_3d(depth_m, cam: Camera, x, y, r, win_frac):
+def _fit_plane_robust(P: np.ndarray):
+    keep = np.ones(len(P), bool)
+    for _ in range(3):
+        c = P[keep].mean(0)
+        n = np.linalg.svd(P[keep] - c, full_matrices=False)[2][-1]
+        dist = np.abs((P - c) @ n)
+        mad = np.median(dist[keep]) * 1.4826 + 1e-4
+        new = dist < max(3 * mad, 0.0015)
+        if new.sum() < 8:
+            break
+        keep = new
+    c = P[keep].mean(0)
+    n = np.linalg.svd(P[keep] - c, full_matrices=False)[2][-1]
+    rms = float(np.sqrt(np.mean(((P[keep] - c) @ n) ** 2)))
+    return n, float(-(n @ c)), rms, int(keep.sum())
+
+
+def lift_to_3d(depth_m, cam: Camera, x, y, r, win_frac, wmin: float = 0.0, wmax: float = 99.0):
+    """3-D position of a screw centre. Preferred: ray / local-wall-plane intersection (robust to a recessed or specular head);
+    fallbacks: head median, surround median. Returns coordinates, localisation sigma/confidence and explicit flags."""
     h, w = depth_m.shape
     rr = max(2.0, win_frac * r)
-    y0, y1, x0, x1 = int(max(0, y - 3 * r - 1)), int(min(h, y + 3 * r + 2)), int(max(0, x - 3 * r - 1)), int(min(w, x + 3 * r + 2))
+    y0, y1, x0, x1 = int(max(0, y - 3.4 * r - 1)), int(min(h, y + 3.4 * r + 2)), int(max(0, x - 3.4 * r - 1)), int(min(w, x + 3.4 * r + 2))
     patch = depth_m[y0:y1, x0:x1]
     yy, xx = np.mgrid[y0:y1, x0:x1]
     d = np.sqrt((xx - x) ** 2 + (yy - y) ** 2)
-    head = patch[(d <= rr) & (patch > 0)]
-    sur = patch[(d >= 1.6 * r) & (d <= 2.8 * r) & (patch > 0)]
-    info = {"depth_m": None, "validity": "invalid_no_depth", "surround_depth_m": None, "recess_mm": None}
-    if sur.size >= 8:
-        info["surround_depth_m"] = float(np.median(sur))
-    if head.size >= 4:
-        z = float(np.median(head))
-        info.update({"depth_m": z, "validity": "valid", "depth_source": "head"})
-        if info["surround_depth_m"] is not None:
-            info["recess_mm"] = round((z - info["surround_depth_m"]) * 1000, 2)
-    elif info["surround_depth_m"] is not None:
-        info.update({"depth_m": info["surround_depth_m"], "validity": "valid_surround_only", "depth_source": "surround"})
-    if info["depth_m"] is not None:
-        P = cam.backproject(np.array([x]), np.array([y]), np.array([info["depth_m"]]))
+    disk = d <= rr
+    head = patch[disk & (patch > 0)]
+    ann_m = (d >= 1.6 * r) & (d <= 3.4 * r) & (patch > 0)
+    sur = patch[ann_m]
+    frac_head = float(head.size / max(int(disk.sum()), 1))
+    info = {"depth_m": None, "validity": "invalid_no_depth", "surround_depth_m": float(np.median(sur)) if sur.size >= 8 else None, "recess_mm": None,
+            "depth_valid_fraction": frac_head, "localization_method": "none", "plane_rms_mm": None, "incidence_deg": None, "localization_sigma_mm": None,
+            "localization_confidence": 0.0, "flags": []}
+    plane = None
+    if sur.size >= 12:
+        P3 = cam.backproject(xx[ann_m], yy[ann_m], patch[ann_m])
+        n, dd, rms, ninl = _fit_plane_robust(P3)
+        if ninl >= 10 and rms <= 0.006:
+            plane = (n, dd, rms, ninl)
+    ray = np.array([(x - cam.cx) / cam.fx, (y - cam.cy) / cam.fy, 1.0])
+    Z, method, sigma_z, rms_mm, inc = None, "none", None, None, None
+    if plane is not None:
+        n, dd, rms, ninl = plane
+        den = float(n @ ray)
+        if abs(den) > 1e-3:
+            t = -dd / den
+            if t > 0:
+                Z, method = float(t), "plane_intersection"
+                inc = float(math.degrees(math.acos(min(1.0, abs(den) / np.linalg.norm(ray)))))
+                rms_mm = rms * 1000
+                sigma_z = max(rms, 0.001) / math.sqrt(min(ninl, 30)) / max(math.cos(math.radians(inc)), 0.2)
+                if head.size >= 4:
+                    info["recess_mm"] = round((float(np.median(head)) - Z) * 1000, 2)
+    if Z is None and head.size >= 4:
+        Z, method = float(np.median(head)), "head_median"
+        sigma_z = max(float(np.std(head)), 0.001) / math.sqrt(min(head.size, 30))
+    if Z is None and info["surround_depth_m"] is not None:
+        Z, method = info["surround_depth_m"], "surround_median"
+        sigma_z = max(float(np.std(sur)), 0.002)
+    if Z is not None:
+        info.update({"depth_m": Z, "localization_method": method, "depth_source": {"plane_intersection": "plane", "head_median": "head", "surround_median": "surround"}[method],
+                     "plane_rms_mm": rms_mm, "incidence_deg": inc})
+        info["validity"] = {"plane_intersection": "valid", "head_median": "valid", "surround_median": "valid_surround_only"}[method]
+        if method == "plane_intersection" and head.size < 4:
+            info["flags"].append("head_depth_missing")
+        P = cam.backproject(np.array([x]), np.array([y]), np.array([Z]))
         W = cam.to_world(P)[0]
         info.update({"spatial_x": float(W[0]), "spatial_y": float(W[1]), "spatial_z": float(W[2])})
+        sig_lat = 0.5 * Z / cam.fx
+        sigma = math.hypot(sig_lat, sigma_z or 0.0)
+        info["localization_sigma_mm"] = sigma * 1000
+        pq = 1.0 if method == "plane_intersection" else (0.6 if method == "head_median" else 0.35)
+        qual = 1.0 - min(1.0, (rms_mm or 3.0) / 10.0)
+        incq = 1.0 - min(1.0, (inc or 0.0) / 75.0)
+        info["localization_confidence"] = float(np.clip(0.25 * min(1.0, frac_head / 0.5) + 0.40 * pq * (0.5 + 0.5 * qual) + 0.20 * incq + 0.15 * min(1.0, sur.size / 60), 0, 1))
+        if sur.size < 12 and head.size < 8:
+            info["flags"].append("insufficient_depth")
+        if inc is not None and inc > 60:
+            info["flags"].append("steep_incidence")
+        if not (wmin <= Z <= wmax):
+            info["flags"].append("outside_working_range")
     return info
 
 
@@ -255,6 +323,11 @@ def detect_screws(bgr: np.ndarray, depth_m: np.ndarray | None, cam: Camera, para
     noise = float(np.median(np.abs(g.astype(np.float32) - cv2.GaussianBlur(g.astype(np.float32), (0, 0), 3))) * 1.4826 + 1e-3)
     cands = det_log(z, rmin, rmax, p.blob_threshold, p.polarity) + det_hough(enh, rmin, rmax, p.hough_param2) \
         + det_contour(enh, noise, rmin, rmax, p.circularity_min, p.polarity)
+    if p.backend in ("onnx", "hybrid"):
+        from ..ml_onnx import detect_objects
+
+        onx = [{"x": cx * sc, "y": cy * sc, "r": max(1.5, rad * sc), "strength": score, "det": "onnx", "pol": "dark"} for cx, cy, rad, score in detect_objects(p.onnx_model_path, bgr, conf_thr=p.onnx_conf)]
+        cands = onx if p.backend == "onnx" else cands + onx
     fused = fuse(cands)
     gs = cv2.GaussianBlur(z, (0, 0), 1.0)
     gx, gy = cv2.Sobel(gs, cv2.CV_32F, 1, 0, ksize=3), cv2.Sobel(gs, cv2.CV_32F, 0, 1, ksize=3)
@@ -287,7 +360,7 @@ def detect_screws(bgr: np.ndarray, depth_m: np.ndarray | None, cam: Camera, para
             "contrast_z": round(c["contrast_z"], 2), "symmetry": round(c["symmetry"], 3), "accepted": bool(accept), "_f": i,
         }
         if depth_m is not None:
-            it.update(lift_to_3d(depth_m, cam, it["pixel_x"], it["pixel_y"], it["radius_px"], p.depth_window_frac))
+            it.update(lift_to_3d(depth_m, cam, it["pixel_x"], it["pixel_y"], it["radius_px"], p.depth_window_frac, p.working_min_m, p.working_max_m))
         else:
             it.update({"validity": "no_depth_supplied", "depth_m": None})
         it.setdefault("spatial_x", None), it.setdefault("spatial_y", None), it.setdefault("spatial_z", None)

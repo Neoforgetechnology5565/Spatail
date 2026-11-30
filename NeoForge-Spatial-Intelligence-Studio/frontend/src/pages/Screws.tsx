@@ -6,6 +6,8 @@ import { SCREW_FIELDS } from '../lib/schemas'
 import { api } from '../lib/api'
 import { useApp } from '../lib/app'
 import { fmt, len } from '../lib/units'
+import { url } from '../lib/api'
+import { CropView } from '../components/module/common'
 import { useEffect } from 'react'
 
 function MlPanel({ job, result }: { job: any; result: any }) {
@@ -53,6 +55,22 @@ const cfg: RgbdConfig = {
     </g>
   })}</>,
   markers: (r) => ({ markers: r.detections.filter((d: any) => d.coordinate_valid).map((d: any) => ({ id: d.id, pos: [d.spatial_x, d.spatial_y, d.spatial_z], label: d.id, color: '#34d399' })), polylines: [] }),
+  inspector: ({ result, sel, job }) => {
+    const d = [...result.detections, ...result.candidates].find((x: any) => x.id === sel)
+    if (!d) return <Card title="Screw inspection"><p className="text-mute text-[12px]">Click a screw head in the image or table to inspect its detection evidence and 3D localisation.</p></Card>
+    const f = (v: any, k = 3) => (v == null ? '—' : Number(v).toFixed(k))
+    return (
+      <Card title={`Inspect ${d.id}`} actions={<Badge tone={d.accepted ? 'ok' : 'neutral'}>{d.accepted ? 'detected' : 'rejected candidate'}</Badge>}>
+        <div className="space-y-3">
+          <CropView src={url(`/api/jobs/${job.id}/artifact/rgb`)} w={result.image.width} h={result.image.height} cx={d.pixel_x} cy={d.pixel_y} zoom={Math.max(3, Math.min(10, 70 / Math.max(d.radius_px, 4)))} ring={d.radius_px} />
+          <KV dense rows={[['Pixel centre', `${f(d.pixel_x, 2)}, ${f(d.pixel_y, 2)} (r ${f(d.radius_px, 1)} px${d.partial ? ', partial' : ''})`], ['3D position (m)', d.coordinate_valid ? `${f(d.spatial_x)}, ${f(d.spatial_y)}, ${f(d.spatial_z)}` : 'not available'], ['Depth', d.depth_m != null ? `${f(d.depth_m)} m` : '—'],
+            ['Localisation method', (d.localization_method ?? '—').replace('_', ' ')], ['Localisation σ (1σ)', d.localization_sigma_mm != null ? `±${f(d.localization_sigma_mm, 1)} mm` : '—'], ['Localisation confidence', f(d.localization_confidence, 2)],
+            ['Valid depth at head', d.depth_valid_fraction != null ? `${(d.depth_valid_fraction * 100).toFixed(0)}%` : '—'], ['Wall-plane RMS', d.plane_rms_mm != null ? `${f(d.plane_rms_mm, 2)} mm` : '—'], ['View angle to wall', d.incidence_deg != null ? `${f(d.incidence_deg, 0)}°` : '—'], ['Head recess', d.recess_mm != null ? `${f(d.recess_mm, 2)} mm` : '—'],
+            ['Detectors (votes)', `${(d.detectors ?? []).join(', ')} (${d.votes})`], ['Symmetry / contrast', `${f(d.symmetry, 2)} / ${f(d.contrast_z, 1)}`], ['Detection confidence', f(d.confidence, 2)]]} />
+          {(d.flags ?? []).length > 0 && <div className="flex flex-wrap gap-1.5">{d.flags.map((x: string) => <Badge key={x} tone="warn">{x.replace(/_/g, ' ')}</Badge>)}</div>}
+        </div>
+      </Card>)
+  },
   extra: ({ job, result }) => <MlPanel job={job} result={result} />,
   table: function ScrewTable({ result, job, sel, setSel, unit, patchJob }) {
     const [showC, setShowC] = useState(false)
@@ -66,19 +84,20 @@ const cfg: RgbdConfig = {
     const rows = showC ? [...result.detections, ...result.candidates] : result.detections
     return (
       <Card title={`Detected screw heads (${result.detections.length})`} pad={false} actions={<label className="flex items-center gap-2 text-[11.5px] text-mute">Show rejected candidates ({result.candidates.length})<Toggle checked={showC} onChange={setShowC} /></label>}>
-        <DataTable maxH="max-h-96" head={['ID', 'Pixel (x, y)', `X (${unit})`, `Y (${unit})`, `Z (${unit})`, 'Confidence', 'Depth', 'Review']}>
+        <DataTable maxH="max-h-96" head={['ID', 'Pixel (x, y)', `X (${unit})`, `Y (${unit})`, `Z (${unit})`, '±σ mm', 'Conf.', 'Loc.', 'Review']}>
           {rows.map((d: any) => (
             <tr key={d.id} onClick={() => setSel(d.id)} className={`cursor-pointer hover:bg-raised/60 ${sel === d.id ? 'bg-brand-500/10' : ''} ${d.accepted ? '' : 'opacity-60'}`}>
               <td className="td font-mono text-cyan-300">{d.id}{d.partial && <span title="partially visible" className="ml-1 text-warn">◐</span>}</td>
               <td className="td num">{fmt(d.pixel_x, 0)}, {fmt(d.pixel_y, 0)}</td>
               <td className="td num">{d.coordinate_valid ? len(d.spatial_x, unit, false) : '—'}</td><td className="td num">{d.coordinate_valid ? len(d.spatial_y, unit, false) : '—'}</td><td className="td num">{d.coordinate_valid ? len(d.spatial_z, unit, false) : '—'}</td>
+              <td className="td num">{d.localization_sigma_mm != null ? d.localization_sigma_mm.toFixed(1) : '—'}</td>
               <td className="td"><ConfidenceBar v={d.confidence} /></td>
-              <td className="td"><Badge tone={d.validity === 'valid' ? 'ok' : d.validity === 'valid_surround_only' ? 'warn' : 'bad'}>{d.validity === 'valid' ? 'valid' : d.validity === 'valid_surround_only' ? 'surround' : 'none'}</Badge></td>
+              <td className="td" title={(d.flags ?? []).join(', ')}><Badge tone={d.validity === 'valid' ? 'ok' : d.validity === 'valid_surround_only' ? 'warn' : 'bad'}>{d.validity === 'valid' ? (d.localization_method === 'plane_intersection' ? 'plane' : 'valid') : d.validity === 'valid_surround_only' ? 'surround' : 'none'}{(d.flags ?? []).length > 0 ? ' ⚑' : ''}</Badge></td>
               <td className="td"><span className="inline-flex gap-1" onClick={e => e.stopPropagation()}>
                 <button className={`btn !p-1 ${review[d.id] === 'accept' ? '!border-ok !text-ok' : ''}`} onClick={() => mark(d.id, 'accept')} aria-label="Mark correct"><Check size={12} /></button>
                 <button className={`btn !p-1 ${review[d.id] === 'reject' ? '!border-bad !text-bad' : ''}`} onClick={() => mark(d.id, 'reject')} aria-label="Mark incorrect"><X size={12} /></button></span></td>
             </tr>))}
-          {!rows.length && <tr><td className="td text-mute" colSpan={8}>No screw heads passed the thresholds.</td></tr>}
+          {!rows.length && <tr><td className="td text-mute" colSpan={9}>No screw heads passed the thresholds.</td></tr>}
         </DataTable>
         <p className="px-4 py-2 text-[11px] text-faint border-t border-line-soft">Confidence is a heuristic score from detector agreement, radial symmetry and contrast (blended with ML probability when enabled) — not measured accuracy. ◐ = partially visible head. Review marks are stored with the job and exported in the CSV.</p>
       </Card>)

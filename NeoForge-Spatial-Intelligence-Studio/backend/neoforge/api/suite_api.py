@@ -4,7 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Body, HTTPException
 
 from ..db import db, new_id, now
-from ..suites import room_suite
+from ..suites import joints_suite, room_suite, screws_suite
 from ..utils import jsonable
 
 router = APIRouter(prefix="/api/tests")
@@ -15,7 +15,7 @@ CATEGORIES = {
     "real_world_dataset": "Real-world dataset test (data captured with a real sensor)",
     "physical_validation": "Physical reference validation (compared with measured physical dimensions / coordinates)",
 }
-SUITES = {"room": room_suite}
+SUITES = {"room": room_suite, "joints": joints_suite, "screws": screws_suite}
 
 
 @router.get("/catalog")
@@ -46,15 +46,19 @@ def runs(limit: int = 5):
 @router.get("/summary")
 def summary():
     """Counts per category. Real-world and physical categories are computed from user data only - never fabricated."""
-    last = db.query("SELECT * FROM test_runs WHERE suite='room' ORDER BY created_at DESC LIMIT 1")
-    syn = last[0]["results"] if last else []
+    syn, per_suite = [], {}
+    for st in SUITES:
+        last = db.query("SELECT * FROM test_runs WHERE suite=? ORDER BY created_at DESC LIMIT 1", [st])
+        res = last[0]["results"] if last else []
+        per_suite[st] = {"run": len(res), "passed": sum(r["status"] == "passed" for r in res)}
+        syn += res
     vals = db.query("SELECT module, report FROM validations")
     phys = []
     for v in vals:
         s = v["report"].get("summary", {})
         if s.get("target_status"):
             phys.append({"module": v["module"], "status": s["target_status"], "within": s.get("within_tolerance"), "checked": s.get("tolerance_checked")})
-    return jsonable({"synthetic_simulation": {"run": len(syn), "passed": sum(r["status"] == "passed" for r in syn)},
+    return jsonable({"synthetic_simulation": {"run": len(syn), "passed": sum(r["status"] == "passed" for r in syn), "by_suite": per_suite},
                      "real_world_dataset": {"run": 0, "note": "No real-world dataset has been supplied yet; none is claimed."},
                      "physical_validation": {"runs": len(phys), "details": phys},
                      "software_functionality": {"note": "Automated pytest suite (run `pytest` in backend/): exports, schemas, API workflows."}})

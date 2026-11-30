@@ -19,5 +19,5 @@ Subject to the agreed contract and to the licences of third-party components, th
 - [ ] Assignment/licence of copyright in NeoForge-authored code (scope: commercial use, modification, redistribution, sub-licensing).
 - [ ] Treatment of third-party licences (list in `THIRD_PARTY_LICENSES.md`) — the buyer is bound by them for those components.
 - [ ] Ownership of any labelled datasets, trained models and calibration files created during the project.
-- [ ] Orbbec SDK terms (not bundled; the buyer installs under Orbbec's licence).
+- [ ] Orbbec SDK terms (not bundled; `pyorbbecsdk2` is Apache-2.0 but the SDK's extension library has a restrictive Orbbec licence — the buyer installs under Orbbec's terms).
 - [ ] Warranty / liability limits; no accuracy guarantee beyond what is demonstrated by physical validation on the buyer's data.

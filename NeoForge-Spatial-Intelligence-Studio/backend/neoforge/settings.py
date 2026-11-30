@@ -38,13 +38,18 @@ DEFAULTS: dict[str, Any] = {
         "depth_scale": 0.001,  # metres per depth unit (0.001 = millimetre PNG)
         "min_depth": 0.1, "max_depth": 10.0,
         "tx": 0.0, "ty": 0.0, "tz": 0.0, "rx": 0.0, "ry": 0.0, "rz": 0.0,  # extrinsics (m, deg)
+        "profile": "generic",
+        "depth_aligned": True,  # False -> register depth to colour using calibration_json
+        "working_min_m": 2.743, "working_max_m": 3.658,  # buyer target: 9-12 ft camera-to-surface working range
+        "camera_height_m": 0.0, "camera_tilt_deg": 0.0,  # informational installation geometry
+        "calibration_json": "",
     },
     "joints": {
-        "denoise": "bilateral", "denoise_strength": 1.0, "clahe_clip": 2.0, "clahe_grid": 8,
+        "denoise": "auto", "denoise_strength": 1.0, "clahe_clip": 2.0, "clahe_grid": 8,
         "flatten_illumination": True, "sharpen_amount": 0.5,
         "canny_low": 0, "canny_high": 0, "edge_sensitivity": 3.0,
         "min_length_frac": 0.2, "max_gap_px": 60, "angle_tol_deg": 8.0, "merge_dist_px": 10,
-        "min_confidence": 0.50, "orientation": "both", "sample_step_px": 4, "depth_window": 2,
+        "min_confidence": 0.60, "orientation": "both", "sample_step_px": 4, "depth_window": 2,
         "border_margin_frac": 0.03,
     },
     "screws": {

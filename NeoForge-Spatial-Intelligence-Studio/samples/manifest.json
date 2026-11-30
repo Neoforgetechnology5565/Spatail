@@ -64,7 +64,9 @@
       "fy": 1065.1389,
       "cx": 640.0,
       "cy": 480.0,
-      "depth_scale": 0.001
+      "depth_scale": 0.001,
+      "working_min_m": 1.0,
+      "working_max_m": 2.5
     }
   },
   {
@@ -82,7 +84,9 @@
       "fy": 1065.1389,
       "cx": 640.0,
       "cy": 480.0,
-      "depth_scale": 0.001
+      "depth_scale": 0.001,
+      "working_min_m": 0.4,
+      "working_max_m": 1.2
     }
   }
 ]

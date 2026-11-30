@@ -6,8 +6,8 @@ A local, offline engineering workstation with three independent processing modul
 | Module | Input | Output |
 |---|---|---|
 | **Indoor Room Geometry** | raw XYZ / PLY / PCD / LAS / LAZ point cloud — furnished, occluded, diagonal walls, missing floor supported | walls, corners, interior walls, ceiling, dimensioned **CAD floor plan** (layered DXF · SVG · PNG · CSV), **JSON v2**, **PDF technical assessment**, data-reliability & anomaly report, Stage-2 physical validation vs ±20 mm target |
-| **Drywall Joint Detection** | RGB image + aligned depth image | vertical / horizontal joints with pixel + calibrated **3D coordinates**, orientation, length, quality score |
-| **Screw Head Detection** | RGB image + aligned depth image | screw-head centres (incl. partially visible heads) with depth + **3D coordinates**, confidence, validity; optional trainable ML |
+| **Drywall Joint Detection** | RGB image + depth (aligned, or registered by NeoForge from calibration; Orbbec Gemini 335L profile) | vertical / horizontal joints — **works on coplanar sheets via RGB evidence**, weak evidence reported as *uncertain* — with pixel + calibrated **3D coordinates**, orientation, length, quality score |
+| **Screw Head Detection** | RGB image + depth | screw-head centres (incl. partial heads) with **plane-intersection 3D localisation**, σ, confidence, flags; working-range feasibility; optional ML re-scoring / ONNX (YOLO-style) back-end |
 
 Plus: Projects & Datasets · Processing History (compare runs) · **Accuracy & Validation Center** (compare with physical measurements) · Export Center · Settings.
 
@@ -33,12 +33,12 @@ NeoForge-Spatial-Intelligence-Studio/
 │   ├── neoforge/modules/room|joints|screws the three processing modules (+ validation, exports)
 │   ├── neoforge/{camera,store,services,api} calibration model, storage, orchestration, REST API
 │   ├── requirements.txt                    runtime dependencies
-│   └── tests/                              52+ automated tests (incl. 11 Project 1 scenarios, Test Dashboard) (algorithms + full API workflow)
+│   └── tests/                              80+ automated tests (11 room + 11 joint + 10 screw scenarios, Test Dashboard) (algorithms + full API workflow)
 ├── frontend/                               React + TypeScript + Tailwind + Three.js source
 │   └── dist/                               pre-built UI (no Node.js needed to run)
 ├── samples/                                bundled test datasets + generator (synthetic, with exact ground truth)
 ├── docs/                                   ALGORITHMS · VALIDATION · DATASETS · ACCEPTANCE_CHECKLIST · PROJECT1_PRELIMINARY_EVALUATION
-│                                           · THIRD_PARTY_LICENSES · COMMERCIAL_RIGHTS
+│                                           · THIRD_PARTY_LICENSES · COMMERCIAL_RIGHTS · ORBBEC_GEMINI_335L
 └── scripts/package.sh                      rebuilds the release ZIP
 ```
 Tech stack — Frontend: React 18, TypeScript, Tailwind CSS, React-Three-Fiber/Three.js, Recharts. Backend: Python ≥3.10, FastAPI, Open3D, OpenCV, NumPy, SciPy, scikit-learn, ezdxf, laspy.

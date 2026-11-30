@@ -22,7 +22,7 @@ React, React-DOM, React-Router, Three.js, @react-three/fiber, @react-three/drei,
 
 ## Deliberately NOT included
 * **Ultralytics YOLOv5/v8/11** (AGPL-3.0 — would impose copyleft on the delivered application). The optional detector hook uses OpenCV's DNN module with a user-supplied ONNX model instead; check the licence of whatever weights you train or download (e.g. YOLOX is Apache-2.0).
-* **Orbbec SDK / pyorbbecsdk**: not bundled. Install it yourself if you want live camera capture; check the licence of the exact release you install before redistributing it.
+* **Orbbec SDK**: not bundled. `pyorbbecsdk2` (the Python package) is **Apache-2.0**; the `OrbbecSDK_v2` repository is **MIT** but ships a separate **proprietary "extension library" licence** (usable only with Orbbec products; no modification / reverse engineering). Facts verified from the official repositories; re-check the exact release you install before redistributing it. NeoForge needs no Orbbec code to run (recorded-data workflow).
 * Pre-trained model weights: none shipped.
 
 ## Data

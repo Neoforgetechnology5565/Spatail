@@ -7,7 +7,7 @@ import { CAMERA_FIELDS } from '../../lib/schemas'
 import { Btn, Callout, Card, FileDrop, KV, PageHeader, ParamForm, Section, Tabs } from '../ui'
 import ImageStage, { type StageImage } from '../viz/ImageStage'
 import PointCloudViewer, { type Marker, type Poly } from '../viz/PointCloudViewer'
-import { ConfigManager, ExportBar, SamplePicker, ValidateLink, Warnings, useJobParam } from './common'
+import { CameraProfile, ConfigManager, ExportBar, FeasibilityPanel, SamplePicker, ValidateLink, Warnings, useJobParam } from './common'
 
 export interface RgbdConfig {
   module: 'joints' | 'screws'; title: string; subtitle: string; icon: ReactNode; fields: Field[]
@@ -16,6 +16,7 @@ export interface RgbdConfig {
   markers: (r: any, sel: string | null) => { markers: Marker[]; polylines: Poly[] }
   table: (p: { result: any; job: any; sel: string | null; setSel: (id: string) => void; unit: any; patchJob: (p: any) => void }) => ReactNode
   extra?: (p: { job: any; result: any; params: any }) => ReactNode
+  inspector?: (p: { result: any; sel: string | null; job: any }) => ReactNode
   summary: (r: any) => [ReactNode, ReactNode][]
 }
 
@@ -98,10 +99,12 @@ export default function RgbdWorkspace({ cfg }: { cfg: RgbdConfig }) {
             </div>
           </Card>
           <Card title="2 · Camera & depth" pad={false}>
-            <div className="px-4 pb-1"><Section title="Intrinsics · depth scale" defaultOpen={false}>
+            <div className="px-4 pb-1"><Section title="Profile · registration · calibration JSON" defaultOpen={false}><CameraProfile calib={calib} setCalib={setCalib} /></Section>
+              <Section title="Intrinsics · depth scale · working range" defaultOpen={false}>
               <ParamForm fields={CAMERA_FIELDS} values={calib} onChange={setCalib} />
               <p className="text-[11px] text-faint">Defaults come from Settings. fx = fy = 0 → intrinsics assumed from the field of view.</p></Section></div>
           </Card>
+          <Card title="Working range & pixel footprint" pad={false}><div className="px-4 py-3"><FeasibilityPanel fx={result?.camera?.fx ?? (calib.fx > 0 ? calib.fx : ((rgb?.meta?.width ?? 1280) / 2) / Math.tan((calib.hfov_deg * Math.PI) / 360))} /></div></Card>
           <Card title="3 · Detection parameters" pad={false}>
             <div className="px-4 py-3 space-y-3"><ParamForm fields={cfg.fields} values={params} onChange={setParams} /><ConfigManager module={cfg.module} params={params} onLoad={p => setParams((c: any) => ({ ...c, ...p }))} /></div>
           </Card>
@@ -129,6 +132,7 @@ export default function RgbdWorkspace({ cfg }: { cfg: RgbdConfig }) {
                 <KV dense rows={[['Camera frame', result.camera.frame], ['Intrinsics', result.camera.intrinsics_assumed ? <span className="text-warn">assumed</span> : <span className="text-ok">calibrated</span>], ['Valid depth', result.depth ? `${(result.depth.valid_fraction * 100).toFixed(0)}%` : 'n/a']]} />
               </div></Card>
             <Warnings items={result.warnings} />
+            {cfg.inspector?.({ result, sel, job })}
             {cfg.extra?.({ job, result, params })}
             <Card><div className="space-y-3"><ExportBar jobId={job.id} module={cfg.module} /><ValidateLink jobId={job.id} /></div></Card>
           </> : <Card title="Results"><p className="text-mute text-[12px]">Run detection to see detected items, 3D coordinates, quality scores and export options here.</p></Card>}

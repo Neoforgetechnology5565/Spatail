@@ -92,7 +92,7 @@ def main():
     manifest.append({"name": "drywall_joints", "module": "joints", "title": "Wall with 3 joints · RGB-D",
                      "description": "Simulated 1280x960 RGB + 16-bit depth (mm) of a wall with 2 vertical and 1 horizontal joint, uneven lighting, sensor noise and depth dropouts. Reference = true 3D mid-point of each joint (camera frame).",
                      "files": {"rgb": "joints/wall_rgb.png", "depth": "joints/wall_depth.png", "reference": "joints/wall_reference.csv"},
-                     "calibration": {k: round(float(cam[k]), 4) for k in ("fx", "fy", "cx", "cy")} | {"depth_scale": 0.001}})
+                     "calibration": {k: round(float(cam[k]), 4) for k in ("fx", "fy", "cx", "cy")} | {"depth_scale": 0.001, "working_min_m": 1.0, "working_max_m": 2.5}})
 
     # ---- screws -------------------------------------------------------------------------------------
     sc = [(u, v) for u in np.arange(-0.30, 0.31, 0.1) for v in np.arange(-0.20, 0.21, 0.1)]
@@ -104,7 +104,7 @@ def main():
     manifest.append({"name": "drywall_screws", "module": "screws", "title": "Screw grid (35) · RGB-D",
                      "description": "Simulated close-up (0.7 m) with a 7 x 5 grid of 35 recessed screw heads, noise, mottled drywall texture and depth dropouts. Reference = true 3D head positions (camera frame).",
                      "files": {"rgb": "screws/screws_rgb.png", "depth": "screws/screws_depth.png", "reference": "screws/screws_reference.csv"},
-                     "calibration": {k: round(float(cam[k]), 4) for k in ("fx", "fy", "cx", "cy")} | {"depth_scale": 0.001}})
+                     "calibration": {k: round(float(cam[k]), 4) for k in ("fx", "fy", "cx", "cy")} | {"depth_scale": 0.001, "working_min_m": 0.4, "working_max_m": 1.2}})
     (HERE / "manifest.json").write_text(json.dumps(manifest, indent=2))
     print("samples written:", [m["name"] for m in manifest])
 

@@ -97,3 +97,50 @@ export function useJobParam(module: string, onJob: (job: any) => void) {
   }, [jid])
   return { jobParam: jid, clear: () => setSp({}) }
 }
+
+/** Camera profile selector (generic / Orbbec Gemini 335L), alignment mode and calibration JSON import. */
+export function CameraProfile({ calib, setCalib }: { calib: any; setCalib: (c: any) => void }) {
+  const [info, setInfo] = useState<any>(null)
+  useEffect(() => { api.get('/api/camera/profiles').then(setInfo).catch(() => undefined) }, [])
+  const prof = info?.profiles?.[calib.profile ?? 'generic']
+  const tpl = JSON.stringify({ color: { fx: 0, fy: 0, cx: 0, cy: 0, width: 1280, height: 800 }, depth: { fx: 0, fy: 0, cx: 0, cy: 0, width: 1280, height: 800 }, extrinsics_depth_to_color: { R: [1, 0, 0, 0, 1, 0, 0, 0, 1], t_m: [0, 0, 0] }, depth_unit_m: 0.001 }, null, 2)
+  return (
+    <div className="space-y-2.5">
+      <div className="grid grid-cols-[1fr,142px] items-center gap-2"><label className="text-mute">Camera profile</label>
+        <Select value={calib.profile ?? 'generic'} onChange={v => setCalib({ ...calib, profile: v, ...(v === 'orbbec_gemini_335l' ? { depth_aligned: false } : {}) })}
+          options={[{ v: 'generic', l: 'Generic RGB-D' }, { v: 'orbbec_gemini_335l', l: 'Orbbec Gemini 335L' }]} /></div>
+      {prof && calib.profile === 'orbbec_gemini_335l' && <Callout kind="warn" title="Orbbec Gemini 335L">{prof.notes}<div className="mt-1 text-[11px] text-faint">Required: {prof.requires.join(' · ')}.</div><div className="mt-1 text-[11px] text-faint">{info.sdk_note}</div></Callout>}
+      <div>
+        <div className="mb-1 flex items-center justify-between"><span className="label">Calibration JSON (optional)</span>
+          <span className="flex gap-1"><button className="text-[11px] text-brand-300 hover:underline" onClick={() => setCalib({ ...calib, calibration_json: tpl })}>template</button>
+            <label className="cursor-pointer text-[11px] text-brand-300 hover:underline">import<input type="file" accept=".json" hidden onChange={async e => { const f = e.target.files?.[0]; if (f) setCalib({ ...calib, calibration_json: await f.text() }) }} /></label></span></div>
+        <textarea className="input font-mono text-[11px]" rows={calib.calibration_json ? 6 : 2} placeholder='{"color":{...},"depth":{...},"extrinsics_depth_to_color":{...}}' value={calib.calibration_json ?? ''} onChange={e => setCalib({ ...calib, calibration_json: e.target.value })} />
+        <p className="mt-1 text-[11px] text-faint">Overrides fx/fy/cx/cy and enables software depth→colour registration. Orbbec-style exports (rgbIntrinsic / depthIntrinsic / transform) are accepted; translation is read as millimetres.</p>
+      </div>
+    </div>)
+}
+
+/** Pixel-footprint feasibility for the buyer's working range. */
+export function FeasibilityPanel({ fx }: { fx: number }) {
+  const [screw, setScrew] = useState(9)
+  const [rows, setRows] = useState<any[]>([])
+  useEffect(() => { if (fx > 0) api.get(`/api/camera/feasibility?fx=${fx}&distances=0.7,1.5,2.743,3.0,3.658&screw_mm=${screw}`).then(r => setRows(r.rows)).catch(() => undefined) }, [fx, screw])
+  return (
+    <div className="space-y-2">
+      <div className="grid grid-cols-[1fr,110px] items-center gap-2"><label className="text-mute">Screw head diameter (mm)</label><input className="input font-mono" type="number" value={screw} min={3} max={30} onChange={e => setScrew(+e.target.value || 9)} /></div>
+      <table className="w-full text-[11.5px]"><thead><tr className="text-mute"><th className="text-left font-medium py-1">Distance</th><th className="text-right font-medium">mm/px</th><th className="text-right font-medium">Head (px)</th><th className="text-right font-medium">Joint 4 mm</th></tr></thead>
+        <tbody>{rows.map((r: any) => <tr key={r.distance_m} className="border-t border-line-soft"><td className="py-1 font-mono">{r.distance_m.toFixed(2)} m{r.distance_m >= 2.7 && r.distance_m <= 3.7 ? ' ★' : ''}</td><td className="text-right font-mono">{r.mm_per_pixel.toFixed(2)}</td>
+          <td className={`text-right font-mono ${r.features.screw_head.plausible ? 'text-ok' : 'text-bad'}`}>{r.features.screw_head.pixels.toFixed(1)}</td><td className={`text-right font-mono ${r.features.joint_width.plausible ? 'text-ok' : 'text-warn'}`}>{r.features.joint_width.pixels.toFixed(1)} px</td></tr>)}</tbody></table>
+      <p className="text-[11px] text-faint">★ = buyer working range 9–12 ft. Red: fewer than 6 px across a screw head — not reliably detectable at this focal length ({fx.toFixed(0)} px). Geometric estimate only; blur, noise and contrast reduce it further.</p>
+    </div>)
+}
+
+/** Zoomed crop of the RGB image around a pixel (individual detection inspection). */
+export function CropView({ src, w, h, cx, cy, zoom = 5, size = 168, ring }: { src: string; w: number; h: number; cx: number; cy: number; zoom?: number; size?: number; ring?: number }) {
+  return (
+    <div className="relative overflow-hidden rounded-md border border-line bg-black" style={{ width: size, height: size }}>
+      <div style={{ position: 'absolute', width: w * zoom, height: h * zoom, left: size / 2 - cx * zoom, top: size / 2 - cy * zoom, backgroundImage: `url(${src})`, backgroundSize: '100% 100%', imageRendering: 'pixelated' }} />
+      {ring != null && <div className="absolute rounded-full border border-cyan-300" style={{ width: ring * 2 * zoom, height: ring * 2 * zoom, left: size / 2 - ring * zoom, top: size / 2 - ring * zoom }} />}
+      <div className="absolute left-1/2 top-0 h-full w-px bg-cyan-300/30" /><div className="absolute top-1/2 left-0 h-px w-full bg-cyan-300/30" />
+    </div>)
+}

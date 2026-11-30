@@ -34,3 +34,27 @@ Everything marked ✅ was already verified by the automated tests on *simulated*
 
 ## E. Decide
 - [ ] Accept as delivered / list changes needed (thresholds, new export formats, AppImage, branding).
+
+
+---
+# Addendum checklist (buyer specification update)
+
+## Project 1 — verify on the buyer's point clouds
+- [ ] Furnished room: furniture planes rejected (Segmented view + "Objects rejected" count), walls sensible.
+- [ ] Diagonal / oblique walls keep their real orientation (Floor plan, JSON `orientation_deg`, DXF).
+- [ ] Missing floor: height badge says **ESTIMATED**; enter a floor elevation / room height → **measured**.
+- [ ] Occluded walls: dashed (inferred) stretches match what you know is hidden; anomalies listed.
+- [ ] Internal corners / interior walls / junctions appear where expected.
+- [ ] DXF opens in your CAD tool; layers `NF_*` present; dimensions correct; JSON validates in your tooling; PDF is readable.
+- [ ] **Stage 2:** enter 5–10 physical wall lengths + ceiling height (mm). Review pass/fail vs ±20 mm and the recommendations. *Do not accept any accuracy claim until this has been done on your data.*
+
+## Projects 2 & 3 — verify with Gemini 335L recordings
+- [ ] Record colour + depth, export the device calibration JSON (see `docs/ORBBEC_GEMINI_335L.md`); set profile / alignment correctly.
+- [ ] Working range panel: are screw heads ≥ 6 px at your real distance? If not, adjust optics/distance.
+- [ ] Joints: coplanar joints visible only in RGB are detected (basis says "rgb only"); weak evidence appears under **Uncertain**, never as detections.
+- [ ] Screws: 3D position, localisation σ/confidence, flags; compare with a few surveyed screw positions (Validation Center).
+- [ ] Label 50–200 real images (joints / screws) and re-run the scenario evaluation on real labels; train the optional ML re-scorer if needed.
+- [ ] Test Dashboard: all synthetic scenarios pass; add real-world datasets and physical validation results.
+
+## Delivery / rights
+- [ ] Read `docs/THIRD_PARTY_LICENSES.md` and `docs/COMMERCIAL_RIGHTS.md`; have counsel confirm the agreement text.

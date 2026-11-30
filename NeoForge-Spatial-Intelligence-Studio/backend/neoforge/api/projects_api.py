@@ -252,3 +252,21 @@ def sample_file(rel: str):
     if not str(f).startswith(str(samples_dir().resolve())) or not f.is_file():
         raise HTTPException(404, "Not found")
     return FileResponse(f)
+
+
+# ---------------------------------------------------------------- camera profiles / feasibility
+@router.get("/camera/profiles")
+def camera_profiles():
+    from .. import rgbd
+
+    return {"profiles": rgbd.PROFILES, "sdk_note": rgbd.ORBBEC_SDK_NOTE}
+
+
+@router.get("/camera/feasibility")
+def camera_feasibility(fx: float, distances: str = "2.743,3.0,3.658", screw_mm: float = 9.0, joint_mm: float = 4.0):
+    from .. import rgbd
+
+    if fx <= 0:
+        raise HTTPException(422, "fx must be > 0")
+    d = [float(x) for x in distances.split(",") if x][:10]
+    return rgbd.feasibility(fx, d, {"screw_head": screw_mm, "joint_width": joint_mm})

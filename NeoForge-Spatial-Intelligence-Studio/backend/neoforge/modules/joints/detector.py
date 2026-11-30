@@ -21,7 +21,7 @@ MAX_WORK = 1600
 
 @dataclass
 class JointParams:
-    denoise: str = "bilateral"
+    denoise: str = "auto"          # auto = adapt to the measured image noise (bilateral for clean, Gaussian for noisy images)
     denoise_strength: float = 1.0
     clahe_clip: float = 2.0
     clahe_grid: int = 8
@@ -34,18 +34,22 @@ class JointParams:
     max_gap_px: int = 60
     angle_tol_deg: float = 8.0
     merge_dist_px: float = 10
-    min_confidence: float = 0.50
+    min_confidence: float = 0.60
     orientation: str = "both"
     sample_step_px: int = 4
     depth_window: int = 2
     border_margin_frac: float = 0.03
+    multiscale: bool = False           # optional: also analyse a half-resolution pyramid level (wide / feathered compound joints)
+    report_uncertain: bool = True      # list weak candidates as UNCERTAIN instead of dropping or inventing them
+    uncertain_min_conf: float = 0.40
+    model_path: str = ""               # optional ONNX segmentation model (joint probability map) used as extra evidence
 
     @classmethod
     def from_dict(cls, d: dict | None) -> "JointParams":
         names = {f.name for f in fields(cls)}
         p = cls(**{k: v for k, v in (d or {}).items() if k in names and v is not None})
-        if p.denoise not in ("none", "gaussian", "median", "bilateral", "nlmeans"):
-            raise InputError("denoise must be none, gaussian, median, bilateral or nlmeans.")
+        if p.denoise not in ("auto", "none", "gaussian", "median", "bilateral", "nlmeans"):
+            raise InputError("denoise must be auto, none, gaussian, median, bilateral or nlmeans.")
         if p.orientation not in ("both", "vertical", "horizontal"):
             raise InputError("orientation must be both, vertical or horizontal.")
         if not (0 < p.edge_sensitivity < 50):
@@ -60,13 +64,20 @@ def preprocess(bgr: np.ndarray, p: JointParams) -> dict:
     g = np.clip((gray - lo) / max(hi - lo, 1e-3), 0, 1) * 255  # normalisation
     g8 = g.astype(np.uint8)
     s = max(0.1, p.denoise_strength)
-    if p.denoise == "gaussian":
+    mode = p.denoise
+    noise_sigma = None
+    if mode == "auto":   # Immerkaer fast noise estimate -> choose the filter
+        k = np.array([[1, -2, 1], [-2, 4, -2], [1, -2, 1]], np.float32)
+        noise_sigma = float(np.sqrt(np.pi / 2) / (6.0 * (g8.shape[0] - 2) * (g8.shape[1] - 2)) * np.abs(cv2.filter2D(g8.astype(np.float32), -1, k)[1:-1, 1:-1]).sum())
+        mode = "gaussian" if noise_sigma > 4.0 else "bilateral"
+        s = s * float(np.clip(noise_sigma / 4.0, 1.0, 2.5)) if mode == "gaussian" else s
+    if mode == "gaussian":
         g8 = cv2.GaussianBlur(g8, (0, 0), 1.0 * s)
-    elif p.denoise == "median":
+    elif mode == "median":
         g8 = cv2.medianBlur(g8, int(2 * round(s * 1.5) + 1))
-    elif p.denoise == "bilateral":
+    elif mode == "bilateral":
         g8 = cv2.bilateralFilter(g8, 7, 25 * s, 5)
-    elif p.denoise == "nlmeans":
+    elif mode == "nlmeans":
         g8 = cv2.fastNlMeansDenoising(g8, None, h=7 * s)
     f = g8.astype(np.float32)
     if p.flatten_illumination:
@@ -78,7 +89,7 @@ def preprocess(bgr: np.ndarray, p: JointParams) -> dict:
         enh = np.clip(enh + p.sharpen_amount * (enh - cv2.GaussianBlur(enh, (0, 0), 2.0)), 0, 255)
     mu = cv2.blur(f, (9, 9))
     tex = np.sqrt(np.maximum(cv2.blur(f * f, (9, 9)) - mu * mu, 0))  # local standard deviation = texture
-    return {"gray": gray, "enhanced": enh, "texture": tex, "flat": f}
+    return {"gray": gray, "enhanced": enh, "texture": tex, "flat": f, "noise_sigma": noise_sigma, "denoise_used": mode}
 
 
 def _rz(x: np.ndarray) -> np.ndarray:
@@ -87,7 +98,7 @@ def _rz(x: np.ndarray) -> np.ndarray:
     return (x - med) / mad
 
 
-def evidence_maps(enh: np.ndarray, orient: str) -> tuple[np.ndarray | None, np.ndarray | None]:
+def evidence_maps(enh: np.ndarray, orient: str, multiscale: bool = False) -> tuple[np.ndarray | None, np.ndarray | None]:
     """Oriented step+ridge evidence (robust z-score). Ev: vertical lines, Eh: horizontal lines."""
 
     def one(img):
@@ -98,8 +109,15 @@ def evidence_maps(enh: np.ndarray, orient: str) -> tuple[np.ndarray | None, np.n
         ridge = np.abs(cv2.GaussianBlur(sm, (0, 0), sigmaX=1.2, sigmaY=0.01) - cv2.GaussianBlur(sm, (0, 0), sigmaX=3.5, sigmaY=0.01))
         return np.maximum(step, _rz(ridge) * 1.15)
 
-    ev = one(enh) if orient in ("both", "vertical") else None
-    eh = one(np.ascontiguousarray(enh.T)).T if orient in ("both", "horizontal") else None
+    def multi(img):
+        e = one(img)
+        if multiscale and min(img.shape) >= 240:
+            half = cv2.pyrDown(img)
+            e = np.maximum(e, 0.9 * cv2.resize(one(half), (img.shape[1], img.shape[0]), interpolation=cv2.INTER_LINEAR))
+        return e
+
+    ev = multi(enh) if orient in ("both", "vertical") else None
+    eh = multi(np.ascontiguousarray(enh.T)).T if orient in ("both", "horizontal") else None
     return ev, eh
 
 
@@ -223,14 +241,22 @@ def robust_line_3d(P: np.ndarray):
 
 
 # ---------------------------------------------------------------------------------------- main
-def detect_joints(bgr: np.ndarray, depth_m: np.ndarray | None, cam: Camera, params: dict | None, scale_depth_valid=True) -> dict:
+def _detect(bgr: np.ndarray, depth_m: np.ndarray | None, cam: Camera, params: dict | None) -> dict:
     p = JointParams.from_dict(params)
     H0, W0 = bgr.shape[:2]
     sc = min(1.0, MAX_WORK / max(H0, W0))
     work = cv2.resize(bgr, None, fx=sc, fy=sc, interpolation=cv2.INTER_AREA) if sc < 1 else bgr
     h, w = work.shape[:2]
     pre = preprocess(work, p)
-    ev, eh = evidence_maps(pre["enhanced"], p.orientation)
+    ev, eh = evidence_maps(pre["enhanced"], p.orientation, p.multiscale)
+    if p.model_path:
+        from ..ml_onnx import segmentation_probability
+
+        prob = segmentation_probability(p.model_path, work)
+        if prob is not None:   # trained-model evidence: probability 1 -> strong evidence on both orientations
+            boost = prob * (p.edge_sensitivity * 4.0)
+            ev = boost if ev is None else np.maximum(ev, boost)
+            eh = boost if eh is None else np.maximum(eh, boost)
     enh8 = np.clip(pre["enhanced"], 0, 255).astype(np.uint8)
     blur = cv2.GaussianBlur(enh8, (0, 0), 1.4)
     med = float(np.median(blur))
@@ -269,10 +295,17 @@ def detect_joints(bgr: np.ndarray, depth_m: np.ndarray | None, cam: Camera, para
     # de-duplicate (same orientation, nearly the same position)
     joints.sort(key=lambda j: -(j["v_info"]["coverage"] * j["v_info"]["length_px"]))
     kept: list[dict] = []
+
+    def _perp(pt, k):  # distance of a point from the (extended) line of an already kept joint
+        a, b = np.array([k["u"][0], k["v"][0]]), np.array([k["u"][-1], k["v"][-1]])
+        d = (b - a) / max(np.linalg.norm(b - a), 1e-9)
+        r = np.asarray(pt) - a
+        return abs(r[0] * d[1] - r[1] * d[0])
+
     for j in joints:
         cu, cv_ = j["u"].mean(), j["v"].mean()
-        if any(k["orientation"] == j["orientation"] and abs((cu - k["u"].mean()) if j["orientation"] == "vertical" else (cv_ - k["v"].mean())) < p.merge_dist_px / sc * 1.5 for k in kept):
-            continue
+        if any(k["orientation"] == j["orientation"] and _perp((cu, cv_), k) < max(p.merge_dist_px / sc * 1.5, 26.0) for k in kept):
+            continue  # a weaker parallel line within ~2 cm of a stronger one is the same joint's feathered edge, not another joint
         kept.append(j)
 
     have_depth = depth_m is not None
@@ -337,6 +370,10 @@ def detect_joints(bgr: np.ndarray, depth_m: np.ndarray | None, cam: Camera, para
         rec["score_components"] = {"coverage": round(vi["coverage"], 3), "contrast": round(vi["contrast"], 3),
                                    "length": round(length_score, 3), "depth_evidence": None if depth_ev is None else round(depth_ev, 3)}
         rec["samples_3d"] = P or []
+        rec["cues"] = {"rgb_contrast_z": round(vi["median_z"], 2), "coverage": round(vi["coverage"], 3), "depth_ridge_mm": rec.get("depth_ridge_mm"),
+                       "depth_cue_significant": bool(depth_ev is not None and depth_ev > 0.3)}
+        rec["basis"] = "rgb texture/edge evidence + depth ridge" if rec["cues"]["depth_cue_significant"] else "rgb texture/edge evidence only (no usable depth cue - coplanar sheets)"
+        rec["status"] = "detected"
         if rec["confidence"] >= p.min_confidence:
             out.append(rec)
 
@@ -369,9 +406,12 @@ def render_processed(maps: dict, shape: tuple[int, int]) -> np.ndarray:
     return cv2.resize(img, (shape[1], shape[0]), interpolation=cv2.INTER_LINEAR)
 
 
-def render_overlay(bgr: np.ndarray, joints: list[dict]) -> np.ndarray:
+def render_overlay(bgr: np.ndarray, joints: list[dict], uncertain: list[dict] | None = None) -> np.ndarray:
     img = bgr.copy()
     th = max(2, round(max(img.shape) / 500))
+    for j in uncertain or []:   # weak evidence: thin grey, never presented as a detection
+        cv2.line(img, tuple(int(round(v)) for v in j["start_px"]), tuple(int(round(v)) for v in j["end_px"]), (170, 170, 170), max(1, th // 2), cv2.LINE_AA)
+        cv2.putText(img, j["id"] + "?", (int(j["pixel_x"]) + 6, int(j["pixel_y"]) - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (200, 200, 200), 1, cv2.LINE_AA)
     for j in joints:
         col = (255, 220, 40) if j["orientation"] == "vertical" else (40, 160, 255)
         a, b = tuple(int(round(v)) for v in j["start_px"]), tuple(int(round(v)) for v in j["end_px"])
@@ -384,3 +424,29 @@ def render_overlay(bgr: np.ndarray, joints: list[dict]) -> np.ndarray:
         cv2.putText(img, label, (c[0] + 8, c[1] - 8), cv2.FONT_HERSHEY_SIMPLEX, max(0.5, th * 0.28), (0, 0, 0), th + 2, cv2.LINE_AA)
         cv2.putText(img, label, (c[0] + 8, c[1] - 8), cv2.FONT_HERSHEY_SIMPLEX, max(0.5, th * 0.28), col, th, cv2.LINE_AA)
     return img
+
+
+def detect_joints(bgr: np.ndarray, depth_m: np.ndarray | None, cam: Camera, params: dict | None, scale_depth_valid=True) -> dict:
+    """Detect joints; weak evidence is returned in `uncertain` (never promoted to a detection, never discarded silently)."""
+    p = JointParams.from_dict(params)
+    out = _detect(bgr, depth_m, cam, params)
+    out["uncertain"] = []
+    if p.report_uncertain:
+        relaxed = dict(params or {})
+        relaxed.update(edge_sensitivity=max(1.0, p.edge_sensitivity * 0.7), min_confidence=0.0)
+        weak = _detect(bgr, depth_m, cam, relaxed)["joints"]
+        tol = 15.0
+        for j in sorted(weak, key=lambda r: -r["confidence"]):
+            if j["confidence"] < p.uncertain_min_conf or j["confidence"] >= p.min_confidence:
+                continue
+            key = "pixel_x" if j["orientation"] == "vertical" else "pixel_y"
+            if any(d["orientation"] == j["orientation"] and abs(d[key] - j[key]) < tol for d in out["joints"] + out["uncertain"]):
+                continue
+            j["status"] = "uncertain"
+            j["basis"] = "weak evidence below the detection threshold - NOT confirmed as a joint"
+            out["uncertain"].append(j)
+            if len(out["uncertain"]) >= 5:
+                break
+        for i, j in enumerate(out["uncertain"], 1):
+            j["id"] = f"U{i:02d}"
+    return out
