@@ -24,6 +24,8 @@ First launch checks system packages, creates a Python virtual environment and in
 
 Try it immediately: open any module → **“Try a bundled sample”** → *Load sample dataset* → *Start*.
 
+**Windows:** double-click `Launch_NeoForge.bat` (needs Python 3.12) — see [INSTALL_WINDOWS.md](INSTALL_WINDOWS.md).
+
 ## What you get
 ```
 NeoForge-Spatial-Intelligence-Studio/
