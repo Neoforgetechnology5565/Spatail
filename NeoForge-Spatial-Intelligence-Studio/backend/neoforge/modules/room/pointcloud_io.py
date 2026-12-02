@@ -10,7 +10,7 @@ import numpy as np
 from ...errors import InputError
 
 TEXT_EXT = {".xyz", ".txt", ".csv", ".pts", ".xyzn", ".asc"}
-SUPPORTED = TEXT_EXT | {".ply", ".pcd", ".las", ".laz"}
+SUPPORTED = TEXT_EXT | {".ply", ".pcd", ".las", ".laz", ".npz", ".npy", ".bin"}
 
 
 @dataclass
@@ -46,6 +46,37 @@ def _read_text(path: Path) -> np.ndarray:
     return np.atleast_2d(arr)
 
 
+def _read_numpy(path: Path):
+    """NPZ/NPY: first array that looks like an (N,>=3) point array (preferred keys: points, xyz, pts, cloud, point_cloud)."""
+    try:
+        z = np.load(path, allow_pickle=False)
+    except Exception as exc:  # noqa: BLE001
+        raise InputError(f"Could not read NumPy file: {exc}") from exc
+    arrays = {"array": z} if isinstance(z, np.ndarray) else {k: z[k] for k in z.files}
+    order = [k for k in ("points", "xyz", "pts", "cloud", "point_cloud", "data") if k in arrays] + list(arrays)
+    for k in order:
+        a = np.asarray(arrays[k])
+        if a.ndim == 2 and a.shape[1] >= 3 and a.shape[0] >= 3 and np.issubdtype(a.dtype, np.number):
+            return a[:, :3].astype(np.float64), f"NumPy ({k}, {a.shape[1]} columns)"
+        if a.dtype.names and all(n in a.dtype.names for n in ("x", "y", "z")):  # structured array
+            return np.stack([a["x"], a["y"], a["z"]], 1).astype(np.float64), f"NumPy structured ({k})"
+    raise InputError("No (N,3+) numeric point array found in the NPZ/NPY file. Arrays present: " + ", ".join(f"{k}{np.asarray(v).shape}" for k, v in arrays.items()))
+
+
+def _read_bin(path: Path):
+    """Raw float32 BIN: XYZI (4 columns, KITTI-style) by default; XYZ (3 columns) if the size only fits that."""
+    n = path.stat().st_size
+    if n % 4:
+        raise InputError("BIN file size is not a multiple of 4 bytes (expected float32 values).")
+    a = np.fromfile(path, dtype="<f4")
+    for cols in (4, 3):
+        if len(a) % cols == 0:
+            pts = a.reshape(-1, cols)[:, :3].astype(np.float64)
+            if np.isfinite(pts).mean() > 0.9 and np.abs(pts[np.isfinite(pts)]).max() < 1e6:
+                return pts, f"BIN float32 XYZ{'I' if cols == 4 else ''}"
+    raise InputError("BIN file does not look like float32 XYZI / XYZ points.")
+
+
 def load_point_cloud(path: str | Path) -> PointCloudData:
     path = Path(path)
     ext = path.suffix.lower()
@@ -55,6 +86,10 @@ def load_point_cloud(path: str | Path) -> PointCloudData:
     if ext in TEXT_EXT:
         pts = _read_text(path)
         fmt = "XYZ text"
+    elif ext in (".npz", ".npy"):
+        pts, fmt = _read_numpy(path)
+    elif ext == ".bin":
+        pts, fmt = _read_bin(path)
     elif ext in (".las", ".laz"):
         try:
             import laspy

@@ -79,7 +79,7 @@ export default function Room() {
         <div className="space-y-4">
           <Card title="1 · Import point cloud" icon={<ScanLine size={15} className="text-brand-300" />}>
             <div className="space-y-2.5">
-              <FileDrop label="Upload point cloud" hint="XYZ · TXT · CSV · PTS · PLY · PCD · LAS · LAZ" accept=".xyz,.txt,.csv,.pts,.xyzn,.asc,.ply,.pcd,.las,.laz" busy={up} file={ds?.name} onFile={upload} />
+              <FileDrop label="Upload point cloud" hint="XYZ · CSV · NPZ · BIN · PLY · PCD · LAS · LAZ" accept=".xyz,.txt,.csv,.pts,.xyzn,.asc,.ply,.pcd,.las,.laz,.npz,.npy,.bin" busy={up} file={ds?.name} onFile={upload} />
               {ds && <div className="rounded-md border border-line-soft bg-surface/60 p-2.5"><KV dense rows={[
                 ['Format', ds.meta.format], ['Points', ds.meta.point_count.toLocaleString()], ['File size', bytes(ds.size)],
                 ['Bounding box (X·Y·Z)', ds.meta.bbox_size.map((v: number) => v.toFixed(2)).join(' · ')],

@@ -80,3 +80,15 @@ cd backend && ../.venv/bin/python -m pip install -r requirements-dev.txt && ../.
 No key is needed. On shared machines you can protect the local API: `NEOFORGE_API_KEY=secret ./Launch_NeoForge.sh`, then enter the key in the browser prompt / Settings.
 
 © NeoForge Technology. Third-party libraries retain their own licences (Open3D MIT, OpenCV Apache-2.0, FastAPI MIT, Three.js MIT, …).
+
+## Use without the interface (integration)
+The three algorithms are plain Python functions and also available from the command line and the local REST API (`/api/docs`):
+```bash
+python -m neoforge.cli room cloud.npz --unit m --out result.json --dxf plan.dxf --pdf report.pdf
+python -m neoforge.cli joints rgb.png depth.png --calib calib.json --out joints.json
+python -m neoforge.cli screws rgb.png depth.png --calib calib.json --out screws.json
+```
+```python
+from neoforge.modules.room.pipeline import run_room_pipeline   # result, arrays = run_room_pipeline("cloud.npz", {"input_unit": "m"})
+```
+Point-cloud formats: XYZ/TXT/CSV/PTS, **NPZ/NPY**, **BIN (float32 XYZI or XYZ)**, PLY, PCD, LAS/LAZ.
