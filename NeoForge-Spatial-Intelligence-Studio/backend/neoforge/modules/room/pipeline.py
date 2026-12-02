@@ -59,6 +59,7 @@ class RoomParams:
     boundary_behind_ratio: float = 0.15
     sensor_sigma_mm: float = 3.0      # assumed per-point sensor noise floor used in uncertainty propagation
     accuracy_target_mm: float = 20.0
+    range_correction_mm: float = 0.0   # optional constant range-bias correction about the sensor origin (raw sensor-frame clouds)
     align_to_walls: bool = True
     footprint_resolution: float = 0.05
     gap_closing: float = 0.30

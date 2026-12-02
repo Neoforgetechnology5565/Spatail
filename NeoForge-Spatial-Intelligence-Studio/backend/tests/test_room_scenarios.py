@@ -118,3 +118,24 @@ def test_corner_reference_points_use_plan_frame(tmp_path):
     corners = [{"kind": "point", "id": f"K{i}", "x": c["x"] + 0.004, "y": c["y"] - 0.003, "z": None, "unit": "m"} for i, c in enumerate(r["rooms"][0]["corners"])]
     rep = V.validate("room", r, corners, max_match_m=0.05)
     assert rep["summary"]["matched"] == 4 and rep["summary"]["max_error_m"] < 0.006
+
+
+def test_partial_vertical_coverage_upward_sensor_keeps_walls(tmp_path):
+    """Upward-facing LiDAR sees only the upper part of the room: cut the cloud below z=1.0 and give the true height as a reference."""
+    pts, truth = synth_scene(RECT_ROOM, height=2.6, floor=False, seed=5, yaw_deg=9, offset=(0, 0, 0), furniture=())
+    pts = pts[pts[:, 2] > 1.0]
+    p = tmp_path / "up.xyz"
+    np.savetxt(p, pts, fmt="%.4f")
+    r, _ = run_room_pipeline(p, {"ceiling_height_user": 2.6})
+    assert len(r["rooms"][0]["walls"]) == 4 and r["summary"]["perimeter"] == pytest.approx(18.0, abs=0.05)
+    assert r["elevations"]["floor"]["source"] == "user_height" and r["stats"]["objects_rejected"] == 0
+
+
+def test_range_correction_is_explicit_and_reported(tmp_path):
+    pts, _ = synth_scene(RECT_ROOM, height=2.6, seed=5, offset=(-2.6, -1.9, -1.3), outliers=0)  # sensor at the origin
+    p = tmp_path / "s.xyz"
+    np.savetxt(p, pts * 1.0, fmt="%.4f")
+    r0, _ = run_room_pipeline(p, {})
+    r1, _ = run_room_pipeline(p, {"range_correction_mm": 100.0})
+    assert r1["summary"]["perimeter"] < r0["summary"]["perimeter"] - 0.2
+    assert any("range correction" in w for w in r1["warnings"]) and not any("range correction" in w for w in r0["warnings"])

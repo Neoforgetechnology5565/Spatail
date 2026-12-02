@@ -138,7 +138,7 @@ def merge_planes(planes: list[WallPlane], cl: np.ndarray, ang_tol: float, dist_t
     return planes
 
 
-def classify_planes(planes: list[WallPlane], cl: np.ndarray, z_top_ref: float, z_floor: float, p) -> None:
+def classify_planes(planes: list[WallPlane], cl: np.ndarray, z_top_ref: float, z_floor: float, p, floor_known: bool = True) -> None:
     """Decide for every vertical plane whether it is a boundary wall, an interior wall or an object (furniture etc.)."""
     centroid = np.array([cl[:, 0].mean(), cl[:, 1].mean()])
     tree = cKDTree(cl[:, :2])
@@ -149,10 +149,12 @@ def classify_planes(planes: list[WallPlane], cl: np.ndarray, z_top_ref: float, z
             pl.kind, pl.reason = "short", f"observed length {length_obs:.2f} m < minimum {p.min_wall_length:.2f} m"
             continue
         gap = z_top_ref - pl.z_top
-        if gap > p.object_top_gap:
+        # The 'top lower than the walls' test needs a trustworthy floor. Without one (e.g. an upward-facing LiDAR that only sees the
+        # upper part of the room) the visible wall tops are limited by the sensor cone, so wall pieces must not be rejected by it.
+        if floor_known and gap > p.object_top_gap:
             pl.kind, pl.reason = "object", f"top is {gap:.2f} m below the wall-top reference (low object / furniture)"
             continue
-        if (pl.z_top - pl.z_bottom) < p.min_wall_height_ratio * max(z_top_ref - z_floor, 1.0):
+        if floor_known and (pl.z_top - pl.z_bottom) < p.min_wall_height_ratio * max(z_top_ref - z_floor, 1.0):
             pl.kind, pl.reason = "object", "does not span enough of the room height"
             continue
         # points behind the plane (away from the room interior) inside its lateral extent and height band

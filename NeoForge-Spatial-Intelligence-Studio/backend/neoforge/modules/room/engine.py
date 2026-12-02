@@ -57,6 +57,11 @@ def run(path, params: dict | None = None) -> tuple[dict, dict]:  # noqa: C901
     meta = describe(pc, str(path).split("/")[-1])
     S = TO_METRES[p.input_unit]
     raw = pc.points * S
+    if p.range_correction_mm:
+        # EXPERIMENTAL / user-supplied: subtract a constant range bias along each ray from the sensor origin (0,0,0). Raw sensor-frame clouds only.
+        rr = np.linalg.norm(raw, axis=1, keepdims=True)
+        raw = raw * np.clip(1.0 - (p.range_correction_mm / 1000.0) / np.maximum(rr, 1e-6), 0.0, None)
+        warnings.append(f"A constant range correction of {p.range_correction_mm:+.1f} mm was applied along each ray from the sensor origin (user-supplied; not validated by NeoForge).")
     up = P.detect_up_axis(raw) if p.up_axis == "auto" else p.up_axis
     Pm = P._perm(up)
     pts_all = raw @ Pm.T
@@ -165,7 +170,8 @@ def run(path, params: dict | None = None) -> tuple[dict, dict]:  # noqa: C901
 
     # ---------------------------------------------------------------- classify planes: boundary / interior / object
     t4 = time.time()
-    PL.classify_planes(wplanes, cl, z_ceil, z_floor, p)
+    # a floor that is only a user reference (never observed) must not be used to judge how tall a wall piece 'should' be
+    PL.classify_planes(wplanes, cl, z_ceil, z_floor, p, floor_known=(floor_src == "plane"))
     cand = [w for w in wplanes if w.kind in ("boundary", "interior")]
     for w in cand:
         w.kind = "candidate"
