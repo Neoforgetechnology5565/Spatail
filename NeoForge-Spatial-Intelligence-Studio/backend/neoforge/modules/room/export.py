@@ -414,6 +414,7 @@ def to_json_v2(result: dict, project: dict | None = None, job: dict | None = Non
         "reliability": result["reliability"], "technical_assessment": result["technical_assessment"],
         "accuracy_target": {"target_mm": result["params"]["accuracy_target_mm"], "status": "not_validated",
                             "statement": result["technical_assessment"]["accuracy_target"]["statement"]},
+        "consistency": result.get("consistency"),
         "warnings": result["warnings"],
         "processing": {"engine": result["stats"]["engine"], "duration_s": result["duration_s"], "stats": result["stats"]},
     }

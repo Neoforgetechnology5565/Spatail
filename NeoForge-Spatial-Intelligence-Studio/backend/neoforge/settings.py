@@ -24,6 +24,8 @@ DEFAULTS: dict[str, Any] = {
         "regularize": False,
         "regularize_tol_deg": 2.0,
         "floor_elevation": None,
+        "consistency_runs": 0,
+        "range_correction_mm": 0.0,
         "ceiling_height_user": None,
         "object_top_gap": 0.30,
         "accuracy_target_mm": 20.0,

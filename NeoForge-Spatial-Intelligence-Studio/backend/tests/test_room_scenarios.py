@@ -139,3 +139,61 @@ def test_range_correction_is_explicit_and_reported(tmp_path):
     r1, _ = run_room_pipeline(p, {"range_correction_mm": 100.0})
     assert r1["summary"]["perimeter"] < r0["summary"]["perimeter"] - 0.2
     assert any("range correction" in w for w in r1["warnings"]) and not any("range correction" in w for w in r0["warnings"])
+
+
+def _thick_wall_cloud(tmp_path, seed=3):
+    """Walls that are several cm thick (range-noise-like bands) - the situation that made RANSAC seed-dependent on real LiDAR data."""
+    pts, truth = synth_scene(RECT_ROOM, height=2.6, seed=seed, noise=0.02, yaw_deg=11)
+    p = tmp_path / f"thick{seed}.xyz"
+    np.savetxt(p, pts, fmt="%.4f")
+    return p, truth
+
+
+def test_pipeline_is_bit_for_bit_deterministic(tmp_path):
+    p, _ = _thick_wall_cloud(tmp_path)
+    a, _ = run_room_pipeline(p, {})
+    b, _ = run_room_pipeline(p, {})
+    assert a["rooms"][0]["polygon"] == b["rooms"][0]["polygon"] and a["ceiling_height"] == b["ceiling_height"]
+    assert [w["length"] for w in a["rooms"][0]["walls"]] == [w["length"] for w in b["rooms"][0]["walls"]]
+
+
+def test_layout_is_stable_across_seeds_on_thick_walls(tmp_path):
+    p, truth = _thick_wall_cloud(tmp_path)
+    runs = [run_room_pipeline(p, {"seed": s})[0] for s in range(1, 7)]
+    assert {len(r["rooms"][0]["walls"]) for r in runs} == {4}
+    per = [r["summary"]["perimeter"] for r in runs]
+    assert max(per) - min(per) < 0.02  # < 20 mm between seeds
+    assert abs(np.mean(per) - 18.0) < 0.05
+
+
+def test_consistency_check_accepts_stable_and_rejects_unstable(tmp_path):
+    from neoforge.modules.room.consistency import run_consistent, structural_checks
+
+    p, _ = _thick_wall_cloud(tmp_path)
+    r, _, rep = run_consistent(p, {}, runs=3)
+    assert rep["accepted"] and rep["stable"] and rep["wall_counts"] == [4, 4, 4] and all(c["passed"] for c in rep["structural_checks"])
+    assert r["consistency"]["decision"] == "ACCEPTED"
+    # genuinely unstable behaviour (simulated: odd seeds return a layout with an extra wall / larger perimeter) must be REJECTED with reasons
+    import copy
+
+    from neoforge.modules.room import engine
+
+    real = engine.run
+
+    def flaky(path, params=None):
+        res, arr = real(path, params)
+        if (params or {}).get("seed", 7) % 2 == 0:
+            res = copy.deepcopy(res)
+            res["rooms"][0]["walls"].append({**res["rooms"][0]["walls"][0], "id": 99})
+            res["summary"]["perimeter"] += 0.3
+        return res, arr
+
+    engine.run = flaky
+    try:
+        r2, _, rep2 = run_consistent(p, {}, runs=3)
+    finally:
+        engine.run = real
+    assert not rep2["accepted"] and any("wall count differs" in x for x in rep2["reasons"]) and "REJECTED" in rep2["decision"] and r2["rooms"]
+    # structural check catches an inferred (unsupported) wall
+    bad = {**r, "rooms": [{**r["rooms"][0], "walls": [{**r["rooms"][0]["walls"][0], "status": "inferred"}] + r["rooms"][0]["walls"][1:]}]}
+    assert any(not c["passed"] and "supported" in c["name"] for c in structural_checks(bad))

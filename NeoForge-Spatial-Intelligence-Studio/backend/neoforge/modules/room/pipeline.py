@@ -59,6 +59,9 @@ class RoomParams:
     boundary_behind_ratio: float = 0.15
     sensor_sigma_mm: float = 3.0      # assumed per-point sensor noise floor used in uncertainty propagation
     accuracy_target_mm: float = 20.0
+    consistency_runs: int = 0          # >=2: re-run with different seeds and accept the result only if the layout is stable
+    consistency_tol_mm: float = 30.0
+    deterministic: bool = True         # reproducible RANSAC (identical input + parameters => identical output)
     range_correction_mm: float = 0.0   # optional constant range-bias correction about the sensor origin (raw sensor-frame clouds)
     align_to_walls: bool = True
     footprint_resolution: float = 0.05
@@ -139,7 +142,61 @@ def _np_ransac(pts: np.ndarray, thr: float, iters: int, rng) -> np.ndarray:
     return np.where(np.abs(pts @ n + d) < thr)[0]
 
 
-def segment_plane(pts: np.ndarray, thr: float, iters: int, rng) -> np.ndarray:
+def det_ransac(pts: np.ndarray, thr: float, iters: int, seed: int) -> np.ndarray:
+    """Deterministic RANSAC plane fit: fixed-seed NumPy hypotheses, deterministic tie-breaking, iterative least-squares refinement.
+    Identical points + parameters always return the identical inlier set (no multithreaded randomness)."""
+    rng = np.random.default_rng(seed)
+    n = len(pts)
+    sub = pts if n <= 30000 else pts[np.sort(rng.choice(n, 30000, replace=False))]
+    best_cnt, best = -1, None
+    chunk = 200
+    for _ in range(max(1, int(iters) // chunk)):
+        i = rng.integers(0, len(sub), (chunk, 3))
+        a, b, c = sub[i[:, 0]], sub[i[:, 1]], sub[i[:, 2]]
+        nrm = np.cross(b - a, c - a)
+        ln = np.linalg.norm(nrm, axis=1)
+        ok = ln > 1e-9
+        if not ok.any():
+            continue
+        nrm, a = nrm[ok] / ln[ok, None], a[ok]
+        d = -(nrm * a).sum(1)
+        cnt = (np.abs(sub @ nrm.T + d) < thr).sum(0)
+        k = int(np.argmax(cnt))  # first maximum -> deterministic
+        if cnt[k] > best_cnt:
+            best_cnt, best = int(cnt[k]), (nrm[k], float(d[k]))
+    if best is None:
+        return np.array([], np.int64)
+    nrm, d = best
+    # Seed-independent refinement: robust IRLS (Tukey biweight, MAD scale) over a window wider than the RANSAC threshold. Thick / noisy walls
+    # (bands several cm wide) converge to the centre of the band instead of whichever sub-band the random hypothesis happened to hit.
+    W = 3.0 * thr
+    for _ in range(8):
+        r = pts @ nrm + d
+        m = np.abs(r) < W
+        if m.sum() < 3:
+            break
+        rm = r[m]
+        s = max(1.4826 * float(np.median(np.abs(rm - np.median(rm)))), thr / 4.0)
+        c_ = min(4.685 * s, W)
+        w = (1 - (rm / c_) ** 2) ** 2 * (np.abs(rm) < c_)
+        if w.sum() < 3:
+            break
+        P_ = pts[m]
+        cen = (P_ * w[:, None]).sum(0) / w.sum()
+        cov = ((P_ - cen) * w[:, None]).T @ (P_ - cen)
+        n2 = np.linalg.eigh(cov)[1][:, 0]
+        if n2 @ nrm < 0:
+            n2 = -n2
+        nrm, d = n2, -float(n2 @ cen)
+    r = pts @ nrm + d
+    rm = r[np.abs(r) < W]
+    s = max(1.4826 * float(np.median(np.abs(rm - np.median(rm)))), thr / 4.0) if len(rm) else thr / 4.0
+    return np.where(np.abs(r) < max(thr, 2.5 * s))[0]
+
+
+def segment_plane(pts: np.ndarray, thr: float, iters: int, rng, seed: int = 0, deterministic: bool = True) -> np.ndarray:
+    if deterministic:
+        return det_ransac(pts, thr, iters, seed)
     if HAVE_O3D:
         pc = o3d.geometry.PointCloud(o3d.utility.Vector3dVector(pts))
         _, inl = pc.segment_plane(thr, 3, int(iters))
@@ -149,12 +206,12 @@ def segment_plane(pts: np.ndarray, thr: float, iters: int, rng) -> np.ndarray:
 
 def sequential_ransac(pts: np.ndarray, p: RoomParams, min_pts: int) -> list[np.ndarray]:
     rng = np.random.default_rng(p.seed)
-    if HAVE_O3D:
+    if HAVE_O3D and not p.deterministic:
         o3d.utility.random.seed(p.seed)
     remaining = np.arange(len(pts))
     planes: list[np.ndarray] = []
     while len(planes) < p.max_planes and len(remaining) >= min_pts:
-        inl = segment_plane(pts[remaining], p.ransac_distance, p.ransac_iterations, rng)
+        inl = segment_plane(pts[remaining], p.ransac_distance, p.ransac_iterations, rng, seed=p.seed * 1009 + len(planes), deterministic=p.deterministic)
         if len(inl) < min_pts:
             break
         planes.append(remaining[inl])
@@ -709,4 +766,10 @@ def run_room_pipeline(path, params: dict | None = None) -> tuple[dict, dict]:
     """Public entry point (robust v2 engine: furniture, occlusion, missing floor, diagonal walls, interior walls)."""
     from .engine import run
 
+    p = RoomParams.from_dict(params)
+    if p.consistency_runs >= 2:
+        from .consistency import run_consistent
+
+        r, arr, _ = run_consistent(path, params, p.consistency_runs, p.consistency_tol_mm)
+        return r, arr
     return run(path, params)

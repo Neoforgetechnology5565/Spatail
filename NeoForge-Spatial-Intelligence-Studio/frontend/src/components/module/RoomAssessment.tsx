@@ -31,6 +31,7 @@ export function ReliabilityCard({ result }: { result: any }) {
   return (
     <Card title="Data reliability assessment" icon={<ShieldCheck size={15} className="text-cyan-300" />} actions={<Badge tone={lvlTone(r.level)}>{r.level.toUpperCase()} · {r.score.toFixed(2)}</Badge>}>
       <div className="space-y-3">
+        {result.consistency && <Callout kind={result.consistency.accepted ? 'ok' : 'bad'} title={`Consistency check (${result.consistency.runs} runs): ${result.consistency.decision}`}>Wall counts {result.consistency.wall_counts.join(', ')} · perimeter spread {result.consistency.perimeter_spread_mm.toFixed(1)} mm{result.consistency.reasons.length > 0 && <ul className="mt-1 list-disc pl-4">{result.consistency.reasons.map((x: string, i: number) => <li key={i}>{x}</li>)}</ul>}</Callout>}
         <div className="h-1.5 rounded bg-surface overflow-hidden"><div className={`h-full ${r.level === 'high' ? 'bg-ok' : r.level === 'moderate' ? 'bg-warn' : 'bg-bad'}`} style={{ width: `${r.score * 100}%` }} /></div>
         <KV dense rows={[
           ['Median wall density', m.point_density.wall_density_pts_m2_median != null ? `${m.point_density.wall_density_pts_m2_median.toFixed(0)} pts/m²` : '—'],

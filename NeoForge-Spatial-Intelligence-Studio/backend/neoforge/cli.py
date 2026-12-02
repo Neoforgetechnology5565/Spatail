@@ -55,6 +55,7 @@ def main(argv=None):
     r.add_argument("--floor-elevation", type=float)
     r.add_argument("--room-height", type=float)
     r.add_argument("--out", default="room_result.json")
+    r.add_argument("--consistency", type=int, default=0, help="re-run N times with different seeds; exit code 3 if the layout is not stable")
     r.add_argument("--dxf")
     r.add_argument("--pdf")
     for name in ("joints", "screws"):
@@ -70,7 +71,7 @@ def main(argv=None):
         from .modules.room import export as rx
         from .modules.room.pipeline import run_room_pipeline
 
-        params = {"input_unit": a.unit, "floor_elevation": a.floor_elevation, "ceiling_height_user": a.room_height}
+        params = {"input_unit": a.unit, "floor_elevation": a.floor_elevation, "ceiling_height_user": a.room_height, "consistency_runs": a.consistency}
         res, _ = run_room_pipeline(a.cloud, params)
         doc = rx.to_json_v2(jsonable(res), {"name": "cli"}, {"id": "cli"}, "m")
         json.dump(jsonable(doc), open(a.out, "w"), indent=2, allow_nan=False)
@@ -81,6 +82,13 @@ def main(argv=None):
         s = res["summary"]
         print(f"room {s['length']:.3f} x {s['width']:.3f} m, ceiling {s['ceiling_height']:.3f} m "
               f"({'measured' if s['ceiling_height_measured'] else 'ESTIMATED'}), {s['wall_count']} walls -> {a.out}")
+        if res.get("consistency"):
+            c = res["consistency"]
+            print(f"consistency over {c['runs']} runs: {c['decision']}  (walls {c['wall_counts']}, perimeter spread {c['perimeter_spread_mm']:.0f} mm)")
+            for x in c["reasons"]:
+                print("  -", x)
+            if not c["accepted"]:
+                sys.exit(3)
     else:
         bgr, depth, cam = _cam_and_depth(a)
         if a.cmd == "joints":

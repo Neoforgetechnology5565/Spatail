@@ -31,3 +31,10 @@ Limits: tiny heads (<4 px radius) are unreliable — move closer or raise resolu
 
 ## 4. Camera model & depth
 `Camera.from_settings`: intrinsics (fx, fy, cx, cy); if fx/fy = 0 → derived from an assumed horizontal FOV and **flagged "assumed"**; rescaled if calibrated at another resolution. Extrinsics: translation + Euler rotation `R = Rz·Ry·Rx`; world = R·p_cam + t. Depth: raw units × scale → metres, invalid outside [min,max]. RGB/depth sizes must share an aspect ratio (otherwise refused); a heuristic registration check reports *aligned / possible misalignment / inconclusive* (flat walls are inconclusive by design).
+
+## Reproducibility, stability and the consistency check (Room module)
+* **Deterministic:** RANSAC uses fixed-seed NumPy hypotheses with deterministic tie-breaking (Open3D's multithreaded RANSAC is *not* repeatable and is no longer used by default; `deterministic=false` restores it). Identical file + parameters ⇒ bit-identical output, across runs and processes.
+* **Seed-stable:** the plane position is refined by robust IRLS (Tukey biweight, MAD scale) over a window wider than the RANSAC threshold, so thick/noisy wall bands (several cm) converge to the band centre whatever the random hypothesis was.
+* **Consistency check** (`consistency_runs` ≥ 2, CLI `--consistency N`): re-runs with different seeds; the layout is ACCEPTED only if wall count is identical and wall lengths / perimeter / ceiling height agree within `consistency_tol_mm` (30 mm) and area within 1 %, **and** structural checks pass (valid outline, every wall plane-supported and mostly observed, no tiny walls, angle sum, plausible height). Otherwise the result is marked REJECTED with reasons (CLI exit code 3). Nothing is silently corrected.
+* **Upward-facing / partial-height sensors:** the "low object" rejection rule is applied only when a real floor was observed; otherwise visible wall tops are limited by the sensor cone and walls are not discarded.
+* **Optional `range_correction_mm`:** experimental constant range-bias correction about the sensor origin; off by default, reported in the warnings when used, not validated by NeoForge.
